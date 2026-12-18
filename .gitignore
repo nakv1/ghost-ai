@@ -1,0 +1,29 @@
+# Зависимости и сборки
+node_modules/
+dist/
+out/
+
+# Локальные бинарники и тяжёлые веса моделей (вкладываются в релизный .exe)
+bin/
+models/*.bin
+models/*.part
+
+# Секреты, конфиги и логи
+.env
+.env.*
+*config*.json
+*project-index*.json
+*.log
+npm-debug.log*
+
+# Локальные заметки и внутренние файлы проекта
+GEMINI.md
+HANDOFF.md
+PLAN.md
+CLAUDE.md
+STATUS.md
+
+# Системный мусор
+.DS_Store
+Thumbs.db
+desktop.ini
