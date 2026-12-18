@@ -21,12 +21,12 @@
           <span>Ghost AI</span>
         </div>
 
-        <button id="btn-stealth" class="stealth-chip" title="Окно невидимо на проекторе и записи экрана (WDA_EXCLUDEFROMCAPTURE)">
+        <button id="btn-stealth" class="stealth-chip" data-tip="Окно невидимо на проекторе и записи экрана">
           <span class="dot"></span>
           <span id="stealth-text">Скрыто</span>
         </button>
 
-        <span id="click-through-chip" class="ct-chip" title="Клики проходят сквозь окно - нажми Ctrl+Shift+M чтобы вернуть управление">M</span>
+        <span id="click-through-chip" class="ct-chip" data-tip="Клики проходят сквозь окно - Ctrl+Shift+M вернуть">M</span>
 
         <nav class="tabs-bar">
           <button id="tab-chatgpt" class="tab-btn active">GPT Plus</button>
@@ -36,11 +36,11 @@
       </div>
 
       <div class="top-right">
-        <button id="btn-layout" class="top-btn" title="Переключить вид: обычное окно / верхняя полоска под камерой">⬒</button>
-        <button id="btn-mirror" class="top-btn" title="Умное зеркало на проектор без Ghost AI (Ctrl+Shift+P)">Проектор</button>
-        <button id="btn-settings" class="top-btn" title="Настройки">⚙<span id="settings-update-dot" class="update-dot"></span></button>
-        <button id="btn-min" class="top-btn" title="Скрыть в трей (Ctrl+Shift+H)">-</button>
-        <button id="btn-close" class="top-btn close" title="Выход">✕</button>
+        <button id="btn-layout" class="top-btn" data-tip="Вид: обычное окно / верхняя полоска под камерой">⬒</button>
+        <button id="btn-mirror" class="top-btn" data-tip="Умное зеркало на проектор (Ctrl+Shift+P)">Проектор</button>
+        <button id="btn-settings" class="top-btn" data-tip="Настройки">⚙<span id="settings-update-dot" class="update-dot"></span></button>
+        <button id="btn-min" class="top-btn" data-tip="Скрыть в трей (Ctrl+Shift+H)">-</button>
+        <button id="btn-close" class="top-btn close" data-tip="Выход">✕</button>
       </div>
     </header>
 
@@ -70,9 +70,9 @@
         <div class="hud-pane-header">
           <span id="hud-status" class="hud-status-text">HUD</span>
           <div class="ctrl-group">
-            <button id="btn-hud-folder" class="chip-btn" title="Загрузить папку любого проекта (код, презентации, PDF, Word)">+ Папка</button>
-            <button id="btn-hud-files" class="chip-btn" title="Загрузить файлы (.pptx, .docx, .pdf, .txt, код)">+ Файлы</button>
-            <button id="btn-hud-new" class="chip-btn" title="Начать новый диалог (сбросить память предыдущих вопросов)">Новый</button>
+            <button id="btn-hud-folder" class="chip-btn" data-tip="Загрузить папку любого проекта (код, презентации, PDF, Word)">+ Папка</button>
+            <button id="btn-hud-files" class="chip-btn" data-tip="Загрузить файлы (.pptx, .docx, .pdf, .txt, код)">+ Файлы</button>
+            <button id="btn-hud-new" class="chip-btn" data-tip="Начать новый диалог (сбросить память вопросов)">Новый</button>
             <button id="btn-hist-prev" class="chip-btn" disabled>◀</button>
             <span id="hist-counter" style="font-size:11px; color:var(--text-dim); padding:0 2px;">0/0</span>
             <button id="btn-hist-next" class="chip-btn" disabled>▶</button>
@@ -80,8 +80,8 @@
           </div>
         </div>
         <div id="hud-ctx-bar" class="hud-ctx-bar">
-          <button type="button" id="btn-hud-ctx-toggle" class="hud-ctx-chip" title="Клик - временно выключить или включить привязку к файлам">Материалы</button>
-          <button type="button" id="btn-hud-ctx-clear" class="hud-ctx-clear" title="Открепить материалы полностью">✕ Убрать</button>
+          <button type="button" id="btn-hud-ctx-toggle" class="hud-ctx-chip" data-tip="Клик - выключить или включить привязку к файлам">Материалы</button>
+          <button type="button" id="btn-hud-ctx-clear" class="hud-ctx-clear" data-tip="Открепить материалы полностью">✕ Убрать</button>
         </div>
         <div id="hud-body" class="hud-body"></div>
       </section>
@@ -90,7 +90,7 @@
     <!-- 3. Компактная нижняя панель (полный выбор для аудитории и созвонов, ничего не перекрывает) -->
     <footer class="listen-dock">
       <div class="live-row">
-        <button id="btn-record" class="mic-toggle" title="Нажми для записи вопроса (или выбранный хоткей в ⚙)">
+        <button id="btn-record" class="mic-toggle" data-tip="Запись вопроса (или хоткей в ⚙)">
           <span class="dot"></span>
           <span id="btn-record-text">Запись (F8)</span>
           <span id="mic-level-bar" class="mic-level-bar"></span>
@@ -105,34 +105,34 @@
           />
         </div>
 
-        <button id="btn-send" class="send-now-btn" title="Отправить текст в открытый чат">
+        <button id="btn-send" class="send-now-btn" data-tip="Отправить текст в открытый чат">
           Отправить
         </button>
       </div>
 
       <div class="controls-row">
         <div class="ctrl-group">
-          <select id="sel-audio-src" class="compact-select" title="Источник звука: Микрофон (аудитория), Звонок (собеседник в Zoom/Meet), Оба">
+          <select id="sel-audio-src" class="compact-select" data-tip="Источник звука: Микрофон, Звонок или Оба">
             <option value="mic">Микрофон</option>
             <option value="system">Звонок</option>
             <option value="both">Оба</option>
           </select>
 
-          <select id="sel-listen-mode" class="compact-select" title="Режим работы: Клавиша (старт/стоп без лишнего шума) или Авто (для созвонов)">
+          <select id="sel-listen-mode" class="compact-select" data-tip="Режим: Клавиша (старт/стоп) или Авто (по паузе)">
             <option value="hotkey">Клавиша</option>
             <option value="auto">Авто</option>
           </select>
 
-          <select id="sel-whisper-model" class="compact-select model-select" title="Движок распознавания речи">
+          <select id="sel-whisper-model" class="compact-select model-select" data-tip="Движок распознавания речи">
             <option value="">Загрузка...</option>
           </select>
         </div>
 
         <div class="ctrl-group">
           <span id="stt-status" class="stt-meta">Запуск...</span>
-          <button id="btn-concise" class="chip-btn toggle-on" title="Добавлять просьбу отвечать кратко в 3-4 тезисах">Кратко</button>
-          <button id="btn-screen" class="chip-btn" title="Скрытый скрин экрана без Ghost AI (Ctrl+Shift+S)">Скрин</button>
-          <button id="btn-reload-web" class="chip-btn" title="Обновить текущую вкладку">↻</button>
+          <button id="btn-concise" class="chip-btn toggle-on" data-tip="Просить отвечать кратко в 3-4 тезисах">Кратко</button>
+          <button id="btn-screen" class="chip-btn" data-tip="Скрытый скрин экрана (Ctrl+Shift+S)">Скрин</button>
+          <button id="btn-reload-web" class="chip-btn" data-tip="Обновить текущую вкладку">↻</button>
         </div>
       </div>
     </footer>
@@ -307,6 +307,10 @@
               <button id="btn-mirror-real" class="btn-primary">Зеркало на проектор</button>
               <button id="btn-mirror-preview" class="btn-neutral">Тест невидимости (на 1 экране)</button>
             </div>
+            <label class="check-row" style="margin-top:2px;">
+              <input id="chk-mirror-hide-cursor" type="checkbox" />
+              <span>Скрыть курсор мыши на проекторе (если не нужно показывать мышкой на слайды)</span>
+            </label>
             <div class="field" style="margin-top:4px;">
               <label>
                 <span>Прозрачность всего окна (работает и в активном режиме)</span>
@@ -398,6 +402,7 @@
     </aside>
 
     <div id="toast" class="toast"></div>
+    <div id="app-tooltip" class="app-tooltip"></div>
   </div>
 
   <script src="questionDetector.js"></script>

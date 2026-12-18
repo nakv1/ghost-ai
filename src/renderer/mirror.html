@@ -14,8 +14,8 @@
       color: #e2e8f0;
     }
     video {
-      width: 100%;
-      height: 100%;
+      width: 100vw;
+      height: 100vh;
       object-fit: contain;
       display: block;
       background: #000;
@@ -60,6 +60,7 @@
     const previewBadge = document.getElementById('preview-badge');
     const params = new URLSearchParams(window.location.search);
     const isPreview = params.get('mode') === 'preview';
+    const hideCursor = params.get('hideCursor') === '1';
 
     if (isPreview) {
       previewBadge.style.display = 'block';
@@ -67,13 +68,38 @@
 
     async function startMirror() {
       try {
-        const stream = await navigator.mediaDevices.getDisplayMedia({
-          video: {
-            frameRate: { ideal: 60, max: 60 }
-          },
-          audio: false
-        });
+        let stream = null;
+        try {
+          const videoOpts = { frameRate: { ideal: 60 } };
+          if (hideCursor) videoOpts.cursor = 'never';
+          stream = await navigator.mediaDevices.getDisplayMedia({
+            video: videoOpts,
+            audio: false
+          });
+        } catch (primaryErr) {
+          const sourceId = window.mirrorAPI && window.mirrorAPI.getPrimarySourceId
+            ? await window.mirrorAPI.getPrimarySourceId()
+            : null;
+          if (!sourceId) throw primaryErr;
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: {
+              mandatory: {
+                chromeMediaSource: 'desktop',
+                chromeMediaSourceId: sourceId,
+                maxFrameRate: 60
+              }
+            }
+          });
+        }
         video.srcObject = stream;
+        video.onloadedmetadata = () => {
+          const vw = video.videoWidth || 16;
+          const vh = video.videoHeight || 9;
+          const sw = window.innerWidth || 16;
+          const sh = window.innerHeight || 9;
+          video.style.objectFit = Math.abs((vw / vh) - (sw / sh)) < 0.08 ? 'fill' : 'contain';
+        };
         await video.play();
         status.style.display = 'none';
       } catch (err) {

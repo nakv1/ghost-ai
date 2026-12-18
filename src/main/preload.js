@@ -90,6 +90,11 @@ contextBridge.exposeInMainWorld('ghostAPI', {
     ipcRenderer.on('window:opacity-changed', handler);
     return () => ipcRenderer.removeListener('window:opacity-changed', handler);
   },
+  onStealthChanged: (callback) => {
+    const handler = (_event, enabled) => callback(enabled);
+    ipcRenderer.on('window:stealth-changed', handler);
+    return () => ipcRenderer.removeListener('window:stealth-changed', handler);
+  },
   onWhisperDownloadProgress: (callback) => {
     const handler = (_event, data) => callback(data);
     ipcRenderer.on('whisper:download-progress', handler);

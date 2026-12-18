@@ -1,5 +1,6 @@
 const path = require('path');
 const fs = require('fs');
+const { spawn } = require('child_process');
 const {
   app,
   BrowserWindow,
@@ -51,9 +52,70 @@ function updateRateLimits(bucket, patch) {
   }
 }
 
-const whisperManager = new WhisperManager();
-
 const isSmokeTest = process.argv.includes('--smoke-test');
+const hasCustomUserData = process.argv.some((a) => a.startsWith('--user-data-dir'));
+const isDevMode = (!app.isPackaged || process.argv.includes('--dev')) && !process.argv.includes('--prod');
+
+// Убираем шумные WebRTC/STUN сообщения Chromium из консоли
+app.commandLine.appendSwitch('log-level', '3');
+
+// Изолируем профиль и замок запуска для версии разработки (DEV), чтобы она работала рядом с установленной без конфликтов
+if (isDevMode && !hasCustomUserData) {
+  app.setPath('userData', path.join(app.getPath('appData'), 'ghost-ai-dev'));
+}
+
+// Один раз переносим самый полный старый вход в ChatGPT Plus / Gemini Pro (Local State + Partitions/ghostgpt_web) до старта Chromium
+function migrateWebSessionBeforeReady() {
+  if (isSmokeTest || hasCustomUserData) return;
+  try {
+    const targetDir = app.getPath('userData');
+    const marker = path.join(targetDir, '.migrated_web_session_v2');
+    if (fs.existsSync(marker)) return;
+
+    const appDataDir = app.getPath('appData');
+    const targetCookies = path.join(targetDir, 'Partitions', 'ghostgpt_web', 'Network', 'Cookies');
+    const targetSize = fs.existsSync(targetCookies) ? fs.statSync(targetCookies).size : 0;
+
+    const candidates = [
+      path.join(appDataDir, 'ghostgpt'),
+      path.join(appDataDir, 'ghost-ai')
+    ].filter((dir) => dir !== targetDir);
+
+    let bestSrc = null;
+    let bestSize = targetSize;
+    for (const dir of candidates) {
+      const cookiesFile = path.join(dir, 'Partitions', 'ghostgpt_web', 'Network', 'Cookies');
+      const localState = path.join(dir, 'Local State');
+      if (fs.existsSync(cookiesFile) && fs.existsSync(localState)) {
+        const size = fs.statSync(cookiesFile).size;
+        if (size > bestSize) {
+          bestSize = size;
+          bestSrc = dir;
+        }
+      }
+    }
+
+    if (bestSrc) {
+      fs.mkdirSync(path.join(targetDir, 'Partitions'), { recursive: true });
+      fs.copyFileSync(path.join(bestSrc, 'Local State'), path.join(targetDir, 'Local State'));
+      fs.cpSync(
+        path.join(bestSrc, 'Partitions', 'ghostgpt_web'),
+        path.join(targetDir, 'Partitions', 'ghostgpt_web'),
+        { recursive: true, force: true }
+      );
+    }
+
+    fs.mkdirSync(targetDir, { recursive: true });
+    fs.writeFileSync(marker, bestSrc || 'none', 'utf-8');
+  } catch (err) {
+    console.warn('[SessionMigrate] Warning:', err.message);
+  }
+}
+
+migrateWebSessionBeforeReady();
+
+const whisperManager = new WhisperManager({ port: isDevMode ? 8179 : 8178 });
+
 const gotLock = isSmokeTest ? true : app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
@@ -83,7 +145,7 @@ function createTrayIcon() {
     );
   }
   tray = new Tray(img);
-  tray.setToolTip('Ghost AI - Скрытый суфлёр');
+  tray.setToolTip(isDevMode ? 'Ghost AI [DEV] - Разработка' : 'Ghost AI - Скрытый суфлёр');
   updateTrayMenu();
 
   tray.on('click', () => toggleMainVisibility());
@@ -181,8 +243,28 @@ function getDisplaysSummary() {
   };
 }
 
+async function tryExtendDisplaysForProjector() {
+  try {
+    const child = spawn('DisplaySwitch.exe', ['/extend'], {
+      windowsHide: true,
+      detached: true,
+      stdio: 'ignore'
+    });
+    child.unref();
+  } catch {
+    return getDisplaysSummary();
+  }
+
+  for (let i = 0; i < 12; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    const info = getDisplaysSummary();
+    if (info.hasExternal) return info;
+  }
+  return getDisplaysSummary();
+}
+
 async function toggleProjectorMirror(options = {}) {
-  const { forcePreview = false, allowPreviewFallback = false } = options;
+  const { forcePreview = false, allowPreviewFallback = false, autoExtend = true } = options;
 
   if (mirrorWindow && !mirrorWindow.isDestroyed()) {
     mirrorWindow.close();
@@ -192,7 +274,10 @@ async function toggleProjectorMirror(options = {}) {
     return mirrorState;
   }
 
-  const info = getDisplaysSummary();
+  let info = getDisplaysSummary();
+  if (!info.hasExternal && !forcePreview && autoExtend) {
+    info = await tryExtendDisplaysForProjector();
+  }
   const hasExt = info.hasExternal && !forcePreview;
 
   if (!hasExt && !forcePreview && !allowPreviewFallback) {
@@ -200,8 +285,15 @@ async function toggleProjectorMirror(options = {}) {
       active: false,
       mode: 'no-external',
       displayLabel: '',
-      message: 'Проектор не найден. Нажмите Win+P -> «Расширить», либо запустите тест в настройках.'
+      message: 'Второй экран не найден. Проверь кабель HDMI или нажми Win+P -> «Расширить».'
     };
+  }
+
+  // Страхуем невидимость: при запуске зеркала всегда включаем WDA_EXCLUDEFROMCAPTURE
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    config = saveConfig({ stealthEnabled: true });
+    mainWindow.setContentProtection(true);
+    mainWindow.webContents.send('window:stealth-changed', true);
   }
 
   const isPreview = !hasExt;
@@ -211,7 +303,7 @@ async function toggleProjectorMirror(options = {}) {
     ? {
         width: 820,
         height: 490,
-        title: 'GhostGPT - Предпросмотр проектора (GhostGPT здесь невидим)',
+        title: 'Ghost AI - Предпросмотр проектора (Ghost AI здесь невидим)',
         frame: true,
         autoHideMenuBar: true,
         backgroundColor: '#05070c',
@@ -226,8 +318,10 @@ async function toggleProjectorMirror(options = {}) {
         y: targetExt.bounds.y,
         width: targetExt.bounds.width,
         height: targetExt.bounds.height,
+        show: false,
         frame: false,
-        fullscreen: true,
+        fullscreen: false,
+        enableLargerThanScreen: true,
         alwaysOnTop: true,
         skipTaskbar: true,
         movable: false,
@@ -244,13 +338,39 @@ async function toggleProjectorMirror(options = {}) {
   mirrorWindow.setContentProtection(isPreview);
 
   if (!isPreview) {
-    mirrorWindow.setBounds(targetExt.bounds);
-    mirrorWindow.setFullScreen(true);
-    mirrorWindow.setAlwaysOnTop(true, 'screen-saver');
+    const fitToExternal = () => {
+      if (!mirrorWindow || mirrorWindow.isDestroyed()) return;
+      const cur = getDisplaysSummary();
+      const ext = cur.external.find((d) => d.id === targetExt.id) || cur.external[0] || targetExt;
+      mirrorWindow.setAlwaysOnTop(true, 'screen-saver');
+      mirrorWindow.setBounds(ext.bounds);
+    };
+    mirrorWindow.once('ready-to-show', () => {
+      fitToExternal();
+      mirrorWindow.showInactive();
+      fitToExternal();
+      setTimeout(fitToExternal, 180);
+      setTimeout(fitToExternal, 600);
+    });
+    const onMetrics = () => fitToExternal();
+    screen.on('display-metrics-changed', onMetrics);
+    mirrorWindow.once('closed', () => {
+      screen.removeListener('display-metrics-changed', onMetrics);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.setResizable(true);
+      }
+    });
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      // Пока включён проектор, фиксируем границы окна, чтобы курсор не превращался в стрелки ресайза у краёв
+      mainWindow.setResizable(false);
+    }
   }
 
   mirrorWindow.loadFile(path.join(__dirname, '../renderer/mirror.html'), {
-    query: { mode: isPreview ? 'preview' : 'projector' }
+    query: {
+      mode: isPreview ? 'preview' : 'projector',
+      hideCursor: config && config.mirrorHideCursor ? '1' : '0'
+    }
   });
 
   mirrorWindow.on('closed', () => {
@@ -287,8 +407,20 @@ function setupSessions() {
         callback({});
         return;
       }
-      const senderWin = BrowserWindow.fromWebContents(request.frame.top.webContents || request.frame);
-      if (mirrorWindow && !mirrorWindow.isDestroyed() && senderWin && senderWin.id === mirrorWindow.id) {
+      let isMirror = !request.audioRequested;
+      try {
+        if (request.frame && typeof webContents.fromFrame === 'function') {
+          const senderWc = webContents.fromFrame(request.frame);
+          const senderWin = senderWc ? BrowserWindow.fromWebContents(senderWc) : null;
+          if (mirrorWindow && !mirrorWindow.isDestroyed() && senderWin && senderWin.id === mirrorWindow.id) {
+            isMirror = true;
+          }
+        }
+      } catch {
+        // Опираемся на request.audioRequested
+      }
+
+      if (isMirror) {
         callback({ video: source });
       } else {
         callback({ video: source, audio: 'loopback' });
@@ -545,7 +677,29 @@ function createMainWindow() {
           await new Promise((r) => setTimeout(r, 200));
         }
         const snapArg = process.argv.find((a) => a.startsWith('--snap='));
-        if (snapArg) {
+        if (process.argv.includes('--test-mirror')) {
+          await toggleProjectorMirror({ forcePreview: true, autoExtend: false });
+          let mCheck = null;
+          for (let j = 0; j < 20; j++) {
+            await new Promise((r) => setTimeout(r, 250));
+            if (mirrorWindow && !mirrorWindow.isDestroyed()) {
+              mCheck = await mirrorWindow.webContents.executeJavaScript(`({
+                videoWidth: document.getElementById('mirror-video')?.videoWidth || 0,
+                videoHeight: document.getElementById('mirror-video')?.videoHeight || 0,
+                statusDisplay: getComputedStyle(document.getElementById('status')).display,
+                statusText: document.getElementById('status')?.textContent || ''
+              })`);
+              if (mCheck.videoWidth > 0) break;
+            }
+          }
+          checks.mirror = mCheck;
+          if (snapArg && mirrorWindow && !mirrorWindow.isDestroyed()) {
+            const snapPath = snapArg.slice('--snap='.length);
+            const img = await mirrorWindow.webContents.capturePage();
+            fs.writeFileSync(snapPath, img.toPNG());
+          }
+          if (mirrorWindow && !mirrorWindow.isDestroyed()) mirrorWindow.close();
+        } else if (snapArg) {
           const snapPath = snapArg.slice('--snap='.length);
           const img = await mainWindow.webContents.capturePage();
           fs.writeFileSync(snapPath, img.toPNG());
@@ -848,6 +1002,10 @@ function setupIPC() {
   ipcMain.handle('mirror:close-self', () => {
     if (mirrorWindow && !mirrorWindow.isDestroyed()) mirrorWindow.close();
   });
+  ipcMain.handle('mirror:primary-source-id', async () => {
+    const src = await getPrimaryScreenSource();
+    return src ? src.id : null;
+  });
 
   // Универсальный индексатор файлов и папок проекта для HUD
   ipcMain.handle('context:summary', () => projectIndex.getSummary());
@@ -1004,6 +1162,8 @@ function setupIPC() {
     repo: GITHUB_REPO,
     repoUrl: REPO_URL,
     isPackaged: app.isPackaged,
+    isDevMode,
+    userDataDir: app.getPath('userData'),
     lastCheck: lastUpdateCheck
   }));
 

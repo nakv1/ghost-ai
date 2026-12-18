@@ -74,6 +74,7 @@ const DEFAULT_CONFIG = {
   customVocabulary: '',
   layoutMode: 'side', // 'side' | 'top-bar'
   stealthEnabled: true,
+  mirrorHideCursor: false,
   opacity: 0.94,
   conciseWrapper: true,
   contextEnabled: true,
@@ -94,10 +95,16 @@ function migrateLegacyConfigIfNeeded() {
   try {
     const target = getConfigPath();
     if (fs.existsSync(target)) return;
-    const legacy = path.join(app.getPath('appData'), 'ghostgpt', 'ghostgpt-config.json');
-    if (legacy !== target && fs.existsSync(legacy)) {
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.copyFileSync(legacy, target);
+    const candidates = [
+      path.join(app.getPath('appData'), 'ghost-ai', 'ghostgpt-config.json'),
+      path.join(app.getPath('appData'), 'ghostgpt', 'ghostgpt-config.json')
+    ];
+    for (const src of candidates) {
+      if (src !== target && fs.existsSync(src)) {
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.copyFileSync(src, target);
+        return;
+      }
     }
   } catch {
     // Игнорируем, если нет старого конфига

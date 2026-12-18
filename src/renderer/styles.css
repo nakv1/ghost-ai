@@ -47,6 +47,34 @@ html, body {
   overflow: hidden;
 }
 
+/* В режиме Скрыто держим обычную стрелку, чтобы на проекторе курсор не превращался в руку/палочку */
+.app-shell.stealth-cursor,
+.app-shell.stealth-cursor * {
+  cursor: default !important;
+}
+
+/* Внутренняя подсказка (рисуется внутри защищённого окна и никогда не попадает на проектор!) */
+.app-tooltip {
+  position: absolute;
+  z-index: 95;
+  max-width: 260px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(16, 19, 26, 0.96);
+  border: 1px solid var(--border-strong);
+  color: #e5e7eb;
+  font-size: 11px;
+  line-height: 1.35;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+.app-tooltip.show {
+  opacity: 1;
+}
+
 .ct-chip {
   display: none;
   align-items: center;

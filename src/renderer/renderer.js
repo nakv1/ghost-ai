@@ -91,6 +91,7 @@
   const displaysInfo = document.getElementById('displays-info');
   const btnMirrorReal = document.getElementById('btn-mirror-real');
   const btnMirrorPreview = document.getElementById('btn-mirror-preview');
+  const chkMirrorHideCursor = document.getElementById('chk-mirror-hide-cursor');
   const inpOpacity = document.getElementById('inp-opacity');
   const opacityVal = document.getElementById('opacity-val');
 
@@ -114,6 +115,7 @@
   const btnSettingsClearCtx = document.getElementById('btn-settings-clear-ctx');
   const inpSystemPrompt = document.getElementById('inp-system-prompt');
   const toastEl = document.getElementById('toast');
+  const appTooltip = document.getElementById('app-tooltip');
 
   // Состояние
   let config = null;
@@ -129,6 +131,8 @@
   let chatgptLoaded = false;
   let geminiLoaded = false;
   let toastTimer = null;
+  let tooltipTimer = null;
+  const webviewCursorCssKey = { chatgpt: null, gemini: null };
   let activeRequestId = 0;
   let hudBusy = false;
   let sttBusy = false;
@@ -269,17 +273,63 @@
     opacityVal.textContent = `${Math.round(c * 100)}%`;
   }
 
+  function hideTooltip() {
+    clearTimeout(tooltipTimer);
+    tooltipTimer = null;
+    if (appTooltip) appTooltip.classList.remove('show');
+  }
+
+  function showTooltipFor(el) {
+    if (!appTooltip || !el) return;
+    const text = el.dataset.tip;
+    if (!text) return;
+    appTooltip.textContent = text;
+    appTooltip.classList.add('show');
+
+    const shellRect = appShell.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    const tipRect = appTooltip.getBoundingClientRect();
+
+    let left = elRect.left - shellRect.left + (elRect.width - tipRect.width) / 2;
+    left = Math.max(8, Math.min(shellRect.width - tipRect.width - 8, left));
+
+    let top = elRect.bottom - shellRect.top + 6;
+    if (top + tipRect.height > shellRect.height - 8) {
+      top = Math.max(8, elRect.top - shellRect.top - tipRect.height - 6);
+    }
+    appTooltip.style.left = `${Math.round(left)}px`;
+    appTooltip.style.top = `${Math.round(top)}px`;
+  }
+
+  async function applyWebviewCursorStealth(wv, name, enabled) {
+    if (!wv) return;
+    try {
+      if (webviewCursorCssKey[name]) {
+        await wv.removeInsertedCSS(webviewCursorCssKey[name]).catch(() => {});
+        webviewCursorCssKey[name] = null;
+      }
+      if (enabled) {
+        webviewCursorCssKey[name] = await wv.insertCSS('* { cursor: default !important; }');
+      }
+    } catch {
+      // WebView ещё не загружен
+    }
+  }
+
   function syncStealthUI() {
     const on = config.stealthEnabled !== false;
     btnStealth.classList.toggle('off', !on);
     stealthText.textContent = on ? 'Скрыто' : 'Видно!';
+    appShell.classList.toggle('stealth-cursor', on);
+    applyWebviewCursorStealth(webviewChatgpt, 'chatgpt', on);
+    applyWebviewCursorStealth(webviewGemini, 'gemini', on);
   }
 
   function syncLayoutUI() {
     const isTop = config.layoutMode === 'top-bar';
     appShell.classList.toggle('top-bar-mode', isTop);
     btnLayout.classList.toggle('mirror-on', isTop);
-    btnLayout.title = isTop
+    btnLayout.dataset.tip = isTop
       ? 'Вернуть обычное окно'
       : 'Переключить в компактную верхнюю полоску под камерой';
   }
@@ -348,7 +398,7 @@
         ? `${contextSummary.label} (${contextSummary.slideCount} сл.)`
         : `${contextSummary.label} (${contextSummary.fileCount} ф.)`;
       btnHudFolder.classList.toggle('toggle-on', enabled);
-      btnHudFolder.title = `Загружено: ${shortLabel} · ${contextSummary.chunkCount} фрагментов`;
+      btnHudFolder.dataset.tip = `Загружено: ${shortLabel} · ${contextSummary.chunkCount} фрагментов`;
       hudCtxBar.classList.add('visible');
       btnHudCtxToggle.classList.toggle('paused', !enabled);
       btnHudCtxToggle.textContent = enabled
@@ -357,7 +407,7 @@
       settingsContextInfo.textContent = `Загружено: ${contextSummary.label} - ${contextSummary.fileCount} файл., ${contextSummary.chunkCount} фрагм. (${Math.round(contextSummary.totalChars / 1024)} КБ, ${enabled ? 'активно' : 'на паузе'}).`;
     } else {
       btnHudFolder.classList.remove('toggle-on');
-      btnHudFolder.title = 'Загрузить папку любого проекта (код, презентации, PDF, Word)';
+      btnHudFolder.dataset.tip = 'Загрузить папку любого проекта (код, презентации, PDF, Word)';
       hudCtxBar.classList.remove('visible');
       settingsContextInfo.textContent = 'Материалы не загружены.';
     }
@@ -997,6 +1047,7 @@
     chkWhisperBoost.checked = config.whisperBoost !== false;
     chkAiCleanup.checked = config.aiCleanup !== false;
     chkMicAgc.checked = Boolean(config.micAgc);
+    if (chkMirrorHideCursor) chkMirrorHideCursor.checked = Boolean(config.mirrorHideCursor);
     inpCustomVocab.value = config.customVocabulary || '';
     inpGroqKey.value = config.groqApiKey || '';
     inpDeepgramKey.value = config.deepgramApiKey || '';
@@ -1349,6 +1400,7 @@
       whisperBoost: chkWhisperBoost.checked,
       aiCleanup: chkAiCleanup.checked,
       micAgc: chkMicAgc.checked,
+      mirrorHideCursor: chkMirrorHideCursor ? chkMirrorHideCursor.checked : false,
       customVocabulary: inpCustomVocab.value.trim(),
       groqApiKey: inpGroqKey.value.trim(),
       deepgramApiKey: inpDeepgramKey.value.trim(),
@@ -1393,6 +1445,32 @@
     b.addEventListener('click', () => api.openExternal(b.dataset.url));
   });
 
+  // Защищённые внутренние подсказки (вместо системных title, чтобы не всплывали на проекторе)
+  appShell.addEventListener('mouseover', (e) => {
+    const target = e.target.closest('[data-tip]');
+    if (!target) {
+      hideTooltip();
+      return;
+    }
+    clearTimeout(tooltipTimer);
+    tooltipTimer = setTimeout(() => showTooltipFor(target), 360);
+  });
+  appShell.addEventListener('mouseout', (e) => {
+    if (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest('[data-tip]')) {
+      hideTooltip();
+    }
+  });
+  appShell.addEventListener('mousedown', hideTooltip);
+  window.addEventListener('blur', hideTooltip);
+
+  // Фиксируем стрелочный курсор и внутри ChatGPT / Gemini, когда включено Скрыто
+  webviewChatgpt.addEventListener('dom-ready', () => {
+    applyWebviewCursorStealth(webviewChatgpt, 'chatgpt', !config || config.stealthEnabled !== false);
+  });
+  webviewGemini.addEventListener('dom-ready', () => {
+    applyWebviewCursorStealth(webviewGemini, 'gemini', !config || config.stealthEnabled !== false);
+  });
+
   // События от Main Process
   api.onHotkey((action) => {
     if (action === 'primary-listen') {
@@ -1432,6 +1510,11 @@
     if (config) config.opacity = val;
     applyOpacity(val);
     showToast(`Прозрачность: ${Math.round(val * 100)}%`, 1400);
+  });
+
+  api.onStealthChanged((enabled) => {
+    if (config) config.stealthEnabled = Boolean(enabled);
+    syncStealthUI();
   });
 
   api.onWhisperDownloadProgress((p) => {

@@ -44,8 +44,8 @@ function cleanWhisperText(raw) {
 }
 
 class WhisperManager {
-  constructor() {
-    this.port = 8178;
+  constructor(options = {}) {
+    this.port = options.port || 8178;
     this.proc = null;
     this.currentModelFile = '';
     this.status = 'stopped';
