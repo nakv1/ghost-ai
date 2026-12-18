@@ -1,0 +1,79 @@
+{
+  "name": "ghost-ai",
+  "version": "1.0.0",
+  "description": "Ghost AI - невидимый для проектора и трансляций суфлёр для выступлений и звонков",
+  "main": "src/main/main.js",
+  "author": "nakv1",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nakv1/ghost-ai.git"
+  },
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win",
+    "build:portable": "electron-builder --win portable",
+    "build:nsis": "electron-builder --win nsis"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.16",
+    "pdf-parse": "^2.4.5"
+  },
+  "devDependencies": {
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.nakv1.ghostai",
+    "productName": "Ghost AI",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.ico",
+      "build/icon.png",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "models/ggml-base-q5_1.bin",
+        "to": "models/ggml-base-q5_1.bin"
+      },
+      {
+        "from": "bin/whisper/Release",
+        "to": "bin/whisper/Release",
+        "filter": [
+          "whisper-server.exe",
+          "whisper.dll",
+          "ggml*.dll",
+          "libopenblas.dll"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "artifactName": "GhostAI-Setup-${version}.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
+      "shortcutName": "Ghost AI"
+    },
+    "portable": {
+      "artifactName": "GhostAI-Portable.exe"
+    }
+  }
+}

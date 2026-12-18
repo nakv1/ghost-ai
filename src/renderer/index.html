@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https: wss://api.deepgram.com http://127.0.0.1:*;" />
+  <title>Ghost AI</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app-shell" class="app-shell">
+    <!-- 1. Одна компактная верхняя полоса -->
+    <header class="top-bar">
+      <div class="top-left">
+        <div class="brand-mark">
+          <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M16 4C10.5 4 6 8.5 6 14v11.5c0 1.1 1.25 1.7 2.1 1.05l2.3-1.8a1.1 1.1 0 0 1 1.35 0l1.9 1.5a1.1 1.1 0 0 0 1.35 0l1.9-1.5a1.1 1.1 0 0 1 1.35 0l2.3 1.8c.85.65 2.1.05 2.1-1.05V14c0-5.5-4.5-10-10-10Z" fill="#e5e7eb"/>
+            <circle cx="12.5" cy="14" r="1.7" fill="#111318"/>
+            <circle cx="19.5" cy="14" r="1.7" fill="#111318"/>
+          </svg>
+          <span>Ghost AI</span>
+        </div>
+
+        <button id="btn-stealth" class="stealth-chip" title="Окно невидимо на проекторе и записи экрана (WDA_EXCLUDEFROMCAPTURE)">
+          <span class="dot"></span>
+          <span id="stealth-text">Скрыто</span>
+        </button>
+
+        <span id="click-through-chip" class="ct-chip" title="Клики проходят сквозь окно - нажми Ctrl+Shift+M чтобы вернуть управление">M</span>
+
+        <nav class="tabs-bar">
+          <button id="tab-chatgpt" class="tab-btn active">GPT Plus</button>
+          <button id="tab-gemini" class="tab-btn">Gemini Pro</button>
+          <button id="tab-hud" class="tab-btn">HUD</button>
+        </nav>
+      </div>
+
+      <div class="top-right">
+        <button id="btn-layout" class="top-btn" title="Переключить вид: обычное окно / верхняя полоска под камерой">⬒</button>
+        <button id="btn-mirror" class="top-btn" title="Умное зеркало на проектор без Ghost AI (Ctrl+Shift+P)">Проектор</button>
+        <button id="btn-settings" class="top-btn" title="Настройки">⚙<span id="settings-update-dot" class="update-dot"></span></button>
+        <button id="btn-min" class="top-btn" title="Скрыть в трей (Ctrl+Shift+H)">-</button>
+        <button id="btn-close" class="top-btn close" title="Выход">✕</button>
+      </div>
+    </header>
+
+    <!-- 2. Просторная рабочая область (~88% окна под чат) -->
+    <main class="workspace">
+      <section id="pane-chatgpt" class="pane active">
+        <webview
+          id="webview-chatgpt"
+          class="web-frame"
+          src="about:blank"
+          partition="persist:ghostgpt_web"
+          allowpopups
+        ></webview>
+      </section>
+
+      <section id="pane-gemini" class="pane">
+        <webview
+          id="webview-gemini"
+          class="web-frame"
+          src="about:blank"
+          partition="persist:ghostgpt_web"
+          allowpopups
+        ></webview>
+      </section>
+
+      <section id="pane-hud" class="pane">
+        <div class="hud-pane-header">
+          <span id="hud-status" class="hud-status-text">HUD</span>
+          <div class="ctrl-group">
+            <button id="btn-hud-folder" class="chip-btn" title="Загрузить папку любого проекта (код, презентации, PDF, Word)">+ Папка</button>
+            <button id="btn-hud-files" class="chip-btn" title="Загрузить файлы (.pptx, .docx, .pdf, .txt, код)">+ Файлы</button>
+            <button id="btn-hud-new" class="chip-btn" title="Начать новый диалог (сбросить память предыдущих вопросов)">Новый</button>
+            <button id="btn-hist-prev" class="chip-btn" disabled>◀</button>
+            <span id="hist-counter" style="font-size:11px; color:var(--text-dim); padding:0 2px;">0/0</span>
+            <button id="btn-hist-next" class="chip-btn" disabled>▶</button>
+            <button id="btn-copy-hud" class="chip-btn">Копир.</button>
+          </div>
+        </div>
+        <div id="hud-ctx-bar" class="hud-ctx-bar">
+          <button type="button" id="btn-hud-ctx-toggle" class="hud-ctx-chip" title="Клик - временно выключить или включить привязку к файлам">Материалы</button>
+          <button type="button" id="btn-hud-ctx-clear" class="hud-ctx-clear" title="Открепить материалы полностью">✕ Убрать</button>
+        </div>
+        <div id="hud-body" class="hud-body"></div>
+      </section>
+    </main>
+
+    <!-- 3. Компактная нижняя панель (полный выбор для аудитории и созвонов, ничего не перекрывает) -->
+    <footer class="listen-dock">
+      <div class="live-row">
+        <button id="btn-record" class="mic-toggle" title="Нажми для записи вопроса (или выбранный хоткей в ⚙)">
+          <span class="dot"></span>
+          <span id="btn-record-text">Запись (F8)</span>
+          <span id="mic-level-bar" class="mic-level-bar"></span>
+        </button>
+
+        <div class="subtitle-wrap">
+          <input
+            id="subtitle-input"
+            class="subtitle-input"
+            type="text"
+            placeholder="Нажми F8 для записи вопроса или введи вручную"
+          />
+        </div>
+
+        <button id="btn-send" class="send-now-btn" title="Отправить текст в открытый чат">
+          Отправить
+        </button>
+      </div>
+
+      <div class="controls-row">
+        <div class="ctrl-group">
+          <select id="sel-audio-src" class="compact-select" title="Источник звука: Микрофон (аудитория), Звонок (собеседник в Zoom/Meet), Оба">
+            <option value="mic">Микрофон</option>
+            <option value="system">Звонок</option>
+            <option value="both">Оба</option>
+          </select>
+
+          <select id="sel-listen-mode" class="compact-select" title="Режим работы: Клавиша (старт/стоп без лишнего шума) или Авто (для созвонов)">
+            <option value="hotkey">Клавиша</option>
+            <option value="auto">Авто</option>
+          </select>
+
+          <select id="sel-whisper-model" class="compact-select model-select" title="Движок распознавания речи">
+            <option value="">Загрузка...</option>
+          </select>
+        </div>
+
+        <div class="ctrl-group">
+          <span id="stt-status" class="stt-meta">Запуск...</span>
+          <button id="btn-concise" class="chip-btn toggle-on" title="Добавлять просьбу отвечать кратко в 3-4 тезисах">Кратко</button>
+          <button id="btn-screen" class="chip-btn" title="Скрытый скрин экрана без Ghost AI (Ctrl+Shift+S)">Скрин</button>
+          <button id="btn-reload-web" class="chip-btn" title="Обновить текущую вкладку">↻</button>
+        </div>
+      </div>
+    </footer>
+
+    <!-- Панель настроек -->
+    <aside id="settings-drawer" class="settings-drawer">
+      <div class="drawer-header">
+        <span class="drawer-title">Настройки Ghost AI</span>
+        <button id="btn-close-settings" class="top-btn">Закрыть ✕</button>
+      </div>
+
+      <nav class="settings-tabs">
+        <button type="button" class="stab-btn active" data-stab="voice">Голос</button>
+        <button type="button" class="stab-btn" data-stab="hud">HUD / API</button>
+        <button type="button" class="stab-btn" data-stab="screen">Экран</button>
+        <button type="button" class="stab-btn" data-stab="limits">Лимиты</button>
+        <button type="button" class="stab-btn" data-stab="updates">Версия<span id="tab-update-dot" class="update-dot"></span></button>
+      </nav>
+
+      <div class="drawer-body">
+        <!-- Вкладка 1: Голос и микрофон -->
+        <div id="stab-voice" class="stab-pane active">
+          <div class="sec-card">
+            <div class="sec-title">Клавиши и микрофон</div>
+            <div class="sec-note">
+              1-е нажатие начинает запись (другие окна не теряют фокус), 2-е останавливает, очищает текст от шума и сразу шлёт вопрос в чат.
+            </div>
+            <div class="field">
+              <label><span>Удобные 3 соседние клавиши (под одну руку)</span></label>
+              <select id="sel-hotkey-preset"></select>
+            </div>
+            <div class="field">
+              <label>
+                <span>Микрофон</span>
+                <button type="button" id="btn-refresh-mics" class="link-btn">Обновить список</button>
+              </label>
+              <select id="sel-mic-device">
+                <option value="default">Системный по умолчанию</option>
+              </select>
+            </div>
+            <label class="check-row">
+              <input id="chk-whisper-boost" type="checkbox" checked />
+              <span>Усиление тихого голоса и шёпота (мягко подтягивает тихую речь без искажений, громкую не трогает)</span>
+            </label>
+            <label class="check-row">
+              <input id="chk-ai-cleanup" type="checkbox" checked />
+              <span>Умная очистка речи (убирает кашель, паразиты, фон, чинит аббревиатуры и ставит «?»)</span>
+            </label>
+            <label class="check-row">
+              <input id="chk-mic-agc" type="checkbox" />
+              <span>Авто-усиление микрофона Windows (AGC - держи выкл., чтобы не тянуло голоса рядом)</span>
+            </label>
+          </div>
+
+          <div class="sec-card">
+            <div class="sec-title">Облачное распознавание и термины</div>
+            <div class="field">
+              <label>
+                <span>Groq API Key (бесплатный Whisper 0.3с + умная очистка 0.15с)</span>
+                <button type="button" class="link-btn" data-url="https://console.groq.com/keys">console.groq.com ↗</button>
+              </label>
+              <input id="inp-groq-key" type="password" placeholder="gsk_..." />
+            </div>
+            <div class="field">
+              <label>
+                <span>Deepgram API Key (опц. - онлайн-поток слов в реальном времени, $200 бесплатно)</span>
+                <button type="button" class="link-btn" data-url="https://console.deepgram.com">console.deepgram.com ↗</button>
+              </label>
+              <input id="inp-deepgram-key" type="password" placeholder="Ключ Deepgram..." />
+            </div>
+            <div class="field">
+              <label><span>Словарь терминов текущей темы (опционально)</span></label>
+              <input id="inp-custom-vocab" type="text" placeholder="Например: названия библиотек, термины, фамилии..." />
+            </div>
+          </div>
+
+          <div class="sec-card">
+            <div class="sec-title">Оффлайн-модели речи (работают без интернета)</div>
+            <div class="sec-note">
+              Быстрая модель <strong>Whisper Base (57 МБ)</strong> уже встроена. При желании можно докачать более точную <strong>Whisper Small (181 МБ)</strong> прямо сюда:
+            </div>
+            <div class="row-inline">
+              <button type="button" id="btn-download-small" class="btn-neutral">Докачать Whisper Small (181 МБ)</button>
+              <span id="small-download-status" style="font-size:11.5px; color:var(--text-muted);"></span>
+            </div>
+            <div id="small-download-track" class="limit-track" style="display:none;">
+              <div id="small-download-bar" class="limit-bar" style="width:0%"></div>
+            </div>
+          </div>
+
+          <div class="sec-card">
+            <div class="sec-title">Настройка режима «Авто» (для созвонов)</div>
+            <div class="field">
+              <label>
+                <span>Порог тихого фона</span>
+                <span id="noise-gate-val">1.5%</span>
+              </label>
+              <input id="inp-noise-gate" type="range" min="6" max="60" value="15" />
+              <div class="meter-box">
+                <div id="settings-meter-fill" class="meter-fill"></div>
+                <div id="settings-gate-line" class="meter-gate-line" style="left:22%;"></div>
+              </div>
+            </div>
+            <div class="field">
+              <label>
+                <span>Пауза после вопроса</span>
+                <span id="vad-silence-val">1.05 сек</span>
+              </label>
+              <input id="inp-vad-silence" type="range" min="600" max="3000" step="50" value="1050" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Вкладка 2: HUD и API -->
+        <div id="stab-hud" class="stab-pane">
+          <div class="sec-card">
+            <div class="sec-title">Подключение API для вкладки HUD (за 1 минуту)</div>
+            <div class="field">
+              <label><span>Провайдер ИИ</span></label>
+              <select id="sel-hud-provider"></select>
+            </div>
+            <div id="hud-setup-guide" class="setup-guide-box"></div>
+            <div class="field">
+              <label>
+                <span>Модель</span>
+                <button type="button" id="btn-fetch-models" class="link-btn">↻ Загрузить модели</button>
+              </label>
+              <input id="inp-hud-model" type="text" list="hud-models-datalist" placeholder="Выбери или впиши модель..." />
+              <datalist id="hud-models-datalist"></datalist>
+            </div>
+            <div id="field-hud-key" class="field">
+              <label>
+                <span id="lbl-hud-key">API ключ провайдера</span>
+                <button type="button" id="btn-hud-key-link" class="link-btn" style="display:none;">Получить ключ ↗</button>
+              </label>
+              <input id="inp-hud-key" type="password" placeholder="Вставь API ключ..." />
+            </div>
+            <div id="field-hud-url" class="field" style="display:none;">
+              <label><span>URL API-сервера (OpenAI-совместимый)</span></label>
+              <input id="inp-hud-url" type="text" placeholder="http://127.0.0.1:11434/v1/chat/completions" />
+            </div>
+            <div class="row-inline">
+              <button type="button" id="btn-test-hud" class="btn-neutral">Проверить подключение</button>
+              <span id="hud-test-result" style="font-size:11.5px; color:var(--text-muted);"></span>
+            </div>
+          </div>
+
+          <div class="sec-card">
+            <div class="sec-title">Материалы проекта и стиль ответов HUD</div>
+            <div class="field">
+              <label><span>Загруженные файлы (.pptx, .docx, .pdf, код, папка проекта)</span></label>
+              <div id="settings-context-info" class="sec-note">Материалы не загружены.</div>
+              <div class="row-inline">
+                <button type="button" id="btn-settings-load-folder" class="btn-neutral">Загрузить папку</button>
+                <button type="button" id="btn-settings-load-files" class="btn-neutral">Загрузить файлы</button>
+                <button type="button" id="btn-settings-clear-ctx" class="btn-neutral">Очистить</button>
+              </div>
+            </div>
+            <div class="field">
+              <label><span>Стиль ответов HUD</span></label>
+              <textarea id="inp-system-prompt"></textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- Вкладка 3: Экран, проектор и клавиши -->
+        <div id="stab-screen" class="stab-pane">
+          <div class="sec-card">
+            <div class="sec-title">Проектор и прозрачность окна</div>
+            <div id="displays-info" class="sec-note">Проверка подключённых экранов...</div>
+            <div class="row-inline">
+              <button id="btn-mirror-real" class="btn-primary">Зеркало на проектор</button>
+              <button id="btn-mirror-preview" class="btn-neutral">Тест невидимости (на 1 экране)</button>
+            </div>
+            <div class="field" style="margin-top:4px;">
+              <label>
+                <span>Прозрачность всего окна (работает и в активном режиме)</span>
+                <span id="opacity-val">94%</span>
+              </label>
+              <input id="inp-opacity" type="range" min="30" max="100" value="94" />
+            </div>
+          </div>
+
+          <div class="sec-card">
+            <div class="sec-title">Все горячие клавиши</div>
+            <div class="hotkeys-table">
+              <kbd id="hk-record-label">F8</kbd><span>Старт / стоп записи (или Авто) с доработкой и отправкой</span>
+              <kbd id="hk-send-label">F9</kbd><span>Отправить текст из строки (или скрытый скрин, если строка пуста)</span>
+              <kbd id="hk-cancel-label">F10</kbd><span>Мгновенно отменить запись и очистить строку ввода</span>
+              <kbd>Ctrl + Shift + H</kbd><span>Мгновенно скрыть / показать Ghost AI</span>
+              <kbd>Ctrl + Shift + M</kbd><span>Режим «клики сквозь окно»</span>
+              <kbd>Ctrl + Shift + [ / ]</kbd><span>Быстро сделать окно прозрачнее / плотнее (шаг 10%)</span>
+              <kbd>Ctrl + Shift + P</kbd><span>Вкл / выкл зеркало на проектор</span>
+              <kbd>Ctrl + Shift + Стрелки</kbd><span>Подвинуть окно по экрану без мышки</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Вкладка 4: Лимиты API -->
+        <div id="stab-limits" class="stab-pane">
+          <div class="sec-card">
+            <div class="sec-title">Лимиты ответов HUD (реальные данные от API)</div>
+            <div id="limits-hud-box" class="sec-note">
+              Сделай 1 запрос в HUD или нажми «Проверить подключение» - здесь появятся реальные остатки запросов и токенов от сервера.
+            </div>
+          </div>
+
+          <div class="sec-card">
+            <div class="sec-title">Лимиты распознавания голоса (STT)</div>
+            <div id="limits-stt-box" class="sec-note">
+              После первой записи голосом через Groq Cloud здесь появятся реальные остатки запросов и секунд аудио. Для локального Whisper лимитов нет (безлимит на ПК).
+            </div>
+          </div>
+
+          <div class="sec-card">
+            <div class="sec-title">Личные кабинеты провайдеров (полная статистика)</div>
+            <div class="sec-note">
+              Некоторые провайдеры (например, Google Gemini и Deepgram) не присылают остаток в заголовках ответа - полный баланс можно быстро глянуть в кабинете:
+            </div>
+            <div class="row-inline">
+              <button type="button" class="btn-neutral ext-link" data-url="https://console.groq.com/settings/limits">Groq Limits ↗</button>
+              <button type="button" class="btn-neutral ext-link" data-url="https://console.deepgram.com">Deepgram ↗</button>
+              <button type="button" class="btn-neutral ext-link" data-url="https://aistudio.google.com/apikey">Google AI Studio ↗</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Вкладка 5: Версия и обновления с GitHub -->
+        <div id="stab-updates" class="stab-pane">
+          <div class="sec-card">
+            <div class="sec-title">Ghost AI - версия и обновления с GitHub</div>
+            <div class="row-inline" style="justify-content:space-between;">
+              <span id="app-version-label" style="font-size:12.5px; color:var(--text-main); font-weight:600;">Версия 1.0.0</span>
+              <button type="button" class="link-btn" data-url="https://github.com/nakv1/ghost-ai">github.com/nakv1/ghost-ai ↗</button>
+            </div>
+            <div id="update-status-box" class="sec-note">
+              Нажми «Проверить обновления», чтобы подтянуть свежую версию прямо с GitHub (все твои ключи и вход в чаты сохранятся).
+            </div>
+            <div id="update-notes-box" class="update-notes-box" style="display:none;"></div>
+            <div id="update-progress-track" class="limit-track" style="display:none;">
+              <div id="update-progress-bar" class="limit-bar" style="width:0%"></div>
+            </div>
+            <div class="row-inline">
+              <button type="button" id="btn-check-updates" class="btn-neutral">Проверить обновления</button>
+              <button type="button" id="btn-install-update" class="btn-primary" style="display:none;">Скачать и обновить</button>
+              <button type="button" id="btn-open-release" class="btn-neutral" style="display:none;">Открыть релиз ↗</button>
+            </div>
+          </div>
+
+          <div class="sec-card">
+            <div class="sec-title">Безопасность твоих ключей</div>
+            <div class="sec-note">
+              Все API-ключи, настройки и сессии ChatGPT Plus / Gemini Pro хранятся только локально в папке пользователя Windows (<code>AppData</code>) и никогда не отправляются на GitHub.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="drawer-footer">
+        <span style="font-size:11px; color:var(--text-dim);">Сохраняется локально</span>
+        <button id="btn-save-settings" class="btn-primary">Сохранить</button>
+      </div>
+    </aside>
+
+    <div id="toast" class="toast"></div>
+  </div>
+
+  <script src="questionDetector.js"></script>
+  <script src="audioEngine.js"></script>
+  <script src="renderer.js"></script>
+</body>
+</html>

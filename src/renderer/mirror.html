@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <title>Ghost AI - Зеркало проектора</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000;
+      overflow: hidden;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      color: #e2e8f0;
+    }
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      background: #000;
+    }
+    #status {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      padding: 14px 22px;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(99, 102, 241, 0.4);
+      font-size: 14px;
+      text-align: center;
+    }
+    #preview-badge {
+      display: none;
+      position: fixed;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.18);
+      border: 1px solid rgba(16, 185, 129, 0.5);
+      color: #6ee7b7;
+      font-size: 12px;
+      backdrop-filter: blur(8px);
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <video id="mirror-video" autoplay muted playsinline></video>
+  <div id="status">Запуск трансляции основного экрана на проектор...</div>
+  <div id="preview-badge">Предпросмотр проектора - окно Ghost AI здесь невидимо (ESC - закрыть)</div>
+
+  <script>
+    const video = document.getElementById('mirror-video');
+    const status = document.getElementById('status');
+    const previewBadge = document.getElementById('preview-badge');
+    const params = new URLSearchParams(window.location.search);
+    const isPreview = params.get('mode') === 'preview';
+
+    if (isPreview) {
+      previewBadge.style.display = 'block';
+    }
+
+    async function startMirror() {
+      try {
+        const stream = await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            frameRate: { ideal: 60, max: 60 }
+          },
+          audio: false
+        });
+        video.srcObject = stream;
+        await video.play();
+        status.style.display = 'none';
+      } catch (err) {
+        status.textContent = 'Не удалось запустить зеркало: ' + (err.message || err);
+      }
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        window.mirrorAPI.closeSelf();
+      }
+    });
+
+    startMirror();
+  </script>
+</body>
+</html>
