@@ -148,7 +148,7 @@ class GhostAudioEngine {
     this.recStartMs = 0;
     this.recTimer = null;
 
-    // Авто-режим
+    // Авто-режим + адаптивный уровень шума комнаты
     this.autoRunning = false;
     this.autoSpeaking = false;
     this.voicePendingSince = 0;
@@ -156,6 +156,9 @@ class GhostAudioEngine {
     this.lastVoiceMs = 0;
     this.autoChunks = [];
     this.autoPeakRms = 0;
+    this.rmsHistory = [];
+    this.noiseFloorRms = 0;
+    this.activeStartThresh = 0.015;
 
     // Deepgram Live WebSocket
     this.dgSocket = null;
@@ -370,7 +373,14 @@ class GhostAudioEngine {
       let sumSq = 0;
       for (let i = 0; i < pcm16k.length; i++) sumSq += pcm16k[i] * pcm16k[i];
       const rms = Math.sqrt(sumSq / pcm16k.length);
-      this.onLevel(rms);
+
+      if (this.autoRunning && this.listenMode === 'auto' && !(this.dgSocket && this.dgSocket.readyState === WebSocket.OPEN)) {
+        this.processAutoVad(pcm16k, rms);
+        this.onLevel(rms, this.activeStartThresh);
+        return;
+      }
+
+      this.onLevel(rms, this.noiseGateRms);
 
       // Потоковая отправка в Deepgram Live WebSocket
       if (this.dgSocket && this.dgSocket.readyState === WebSocket.OPEN) {
@@ -388,10 +398,6 @@ class GhostAudioEngine {
         }
         return;
       }
-
-      if (this.autoRunning && this.listenMode === 'auto') {
-        this.processAutoVad(pcm16k, rms);
-      }
     };
 
     this.isStreamOpen = true;
@@ -407,6 +413,9 @@ class GhostAudioEngine {
     this.autoSpeaking = false;
     this.recChunks = [];
     this.autoChunks = [];
+    this.rmsHistory = [];
+    this.noiseFloorRms = 0;
+    this.activeStartThresh = this.noiseGateRms;
 
     if (this.processorNode) {
       try {
@@ -554,6 +563,9 @@ class GhostAudioEngine {
       this.autoSpeaking = false;
       this.autoChunks = [];
       this.voicePendingSince = 0;
+      this.rmsHistory = [];
+      this.noiseFloorRms = 0;
+      this.activeStartThresh = Math.max(0.008, this.noiseGateRms);
       this.onStateChange('auto-listening');
       return true;
     } catch (err) {
@@ -574,13 +586,46 @@ class GhostAudioEngine {
     return wasActive;
   }
 
+  updateAdaptiveThresholds(rms, now) {
+    this.rmsHistory.push({ t: now, rms });
+    const cutoff = now - 3600;
+    while (this.rmsHistory.length > 1 && this.rmsHistory[0].t < cutoff) {
+      this.rmsHistory.shift();
+    }
+    if (this.rmsHistory.length > 140) {
+      this.rmsHistory.splice(0, this.rmsHistory.length - 140);
+    }
+
+    const sorted = this.rmsHistory.map((x) => x.rms).sort((a, b) => a - b);
+    // Ограничиваем потолок оценки фона 0.035, чтобы мгновенная громкая речь сразу после старта не задрала порог
+    const p20 = Math.min(0.035, sorted[Math.floor(sorted.length * 0.2)] || 0);
+    if (this.rmsHistory.length <= 5) {
+      if (rms < 0.04) this.noiseFloorRms = p20;
+    } else if (!this.autoSpeaking) {
+      // В паузе быстро подстраиваемся под реальный фон комнаты (гул толпы / тишина)
+      const alpha = p20 > this.noiseFloorRms ? 0.28 : 0.22;
+      this.noiseFloorRms = this.noiseFloorRms + alpha * (p20 - this.noiseFloorRms);
+    } else if (p20 > this.noiseFloorRms) {
+      // Во время записи поднимаем фон очень плавно, чтобы громкая речь не задрала порог для следующей фразы
+      this.noiseFloorRms = this.noiseFloorRms + 0.04 * (p20 - this.noiseFloorRms);
+    }
+
+    const baseGate = Math.max(0.008, this.noiseGateRms);
+    // В тихой комнате (фон ~0.002) порог равен baseGate (0.015 - ловит шёпот).
+    // В шумной аудитории (гул толпы ~0.010-0.012) порог сам поднимается выше гула (~0.024-0.028), оставаясь сильно ниже голоса!
+    const startThresh = Math.max(baseGate, this.noiseFloorRms * 1.95 + 0.005);
+    const continueThresh = Math.max(baseGate * 0.65, this.noiseFloorRms * 1.38 + 0.0025);
+    this.activeStartThresh = startThresh;
+    return { startThresh, continueThresh };
+  }
+
   processAutoVad(pcm16k, rms) {
     const now = Date.now();
-    const thresh = Math.max(0.008, this.noiseGateRms);
+    const { startThresh, continueThresh } = this.updateAdaptiveThresholds(rms, now);
 
     if (!this.autoSpeaking) {
       this.pushPreRoll(pcm16k);
-      if (rms >= thresh) {
+      if (rms >= startThresh) {
         if (!this.voicePendingSince) this.voicePendingSince = now;
         if (now - this.voicePendingSince >= 180) {
           this.autoSpeaking = true;
@@ -597,10 +642,20 @@ class GhostAudioEngine {
     } else {
       this.autoChunks.push(new Float32Array(pcm16k));
       if (rms > this.autoPeakRms) this.autoPeakRms = rms;
-      if (rms >= thresh * 0.68) this.lastVoiceMs = now;
+      if (rms >= continueThresh) this.lastVoiceMs = now;
 
       const speechLen = now - this.speechStartMs;
       const silenceLen = now - this.lastVoiceMs;
+
+      // Анти-залипание на монотонном шуме: если > 5 сек нет выраженного пика речи выше фона - тихо сбрасываем
+      if (speechLen >= 5000 && this.autoPeakRms < startThresh * 1.32 && silenceLen >= 350) {
+        this.autoSpeaking = false;
+        this.autoChunks = [];
+        this.voicePendingSince = 0;
+        this.onStateChange('auto-listening');
+        return;
+      }
+
       // Быстрая короткая речь (< 4.5с) отправляется сразу по паузе; длинная медленная речь (>= 4.5с) получает запас +450мс на передышку
       const effectiveSilenceMs = speechLen >= 4500
         ? Math.min(2400, this.vadSilenceMs + 450)
@@ -614,7 +669,8 @@ class GhostAudioEngine {
         this.voicePendingSince = 0;
         this.onStateChange('auto-listening');
 
-        const trimmed = trimSilenceBothEnds(samples, this.targetRate, Math.min(0.004, thresh * 0.45));
+        const trimThresh = Math.max(0.004, Math.min(0.025, continueThresh * 0.85));
+        const trimmed = trimSilenceBothEnds(samples, this.targetRate, trimThresh);
         if (trimmed.length >= this.targetRate * 0.5) {
           const prepared = normalizeSoftVoice(trimmed, this.whisperBoost);
           const wav = encodeWav16kMono(prepared, this.targetRate);

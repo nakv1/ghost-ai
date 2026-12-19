@@ -748,7 +748,7 @@
     const sec = ((latencyMs || 300) / 1000).toFixed(1);
     const clean = (text || '').trim();
     if (!clean) {
-      if (mode === 'auto' && autoStitchBuffer && !sttQueue.length && !audioEngine.autoSpeaking) {
+      if (mode === 'auto' && autoStitchBuffer && !sttQueue.length) {
         await flushAutoStitch();
         return;
       }
@@ -763,16 +763,25 @@
       autoStitchLatencyMs = latencyMs || 300;
       autoStitchPeak = Math.max(autoStitchPeak, peakRms || 1);
 
-      // Если человек ещё договаривает продолжение вопроса или в очереди есть следующий кусок - склеиваем!
-      if (sttQueue.length > 0 || audioEngine.autoSpeaking) {
+      const isCompleteQuestion = /[?!]\s*$/.test(combined) && combined.length >= 8;
+
+      // Если вопрос уже закончен (есть «?») и очередь пуста - отправляем МГНОВЕННО, не ждём конца фонового шума!
+      if (isCompleteQuestion && sttQueue.length === 0) {
+        await flushAutoStitch();
+        return;
+      }
+
+      // Склеиваем только если в очереди уже лежит следующий кусок или фраза оборвалась без «?» пока человек говорит
+      if (sttQueue.length > 0 || (audioEngine.autoSpeaking && !isCompleteQuestion)) {
         subtitleInput.value = combined;
         sttStatus.textContent = 'Склеиваю вопрос...';
         clearTimeout(autoStitchTimer);
         autoStitchTimer = setTimeout(() => {
-          if (!sttBusy && !sttQueue.length && !audioEngine.autoSpeaking && autoStitchBuffer) {
+          // Жёсткий таймаут: никогда не подвешиваем вопрос навечно даже при шуме
+          if (autoStitchBuffer) {
             flushAutoStitch();
           }
-        }, 2800);
+        }, 2200);
         return;
       }
 
@@ -834,11 +843,14 @@
   }
 
   const audioEngine = new window.GhostAudioEngine({
-    onLevel: (rms) => {
+    onLevel: (rms, adaptedThresh) => {
       const pct = Math.min(100, Math.round(rms * 650));
       micLevelBar.style.width = `${pct}%`;
       if (settingsDrawer.classList.contains('open')) {
         settingsMeterFill.style.width = `${pct}%`;
+        if (typeof adaptedThresh === 'number' && adaptedThresh > 0) {
+          settingsGateLine.style.left = `${Math.min(98, Math.round(adaptedThresh * 650))}%`;
+        }
       }
     },
     onStateChange: (state, elapsedSec) => {
