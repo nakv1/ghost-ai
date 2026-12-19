@@ -52,6 +52,36 @@ const HOTKEY_PRESETS = {
   }
 };
 
+function formatHotkeyLabel(accel) {
+  return String(accel || '')
+    .replace(/CommandOrControl/g, 'Ctrl')
+    .replace(/nummult/gi, 'Num *')
+    .replace(/numadd/gi, 'Num +')
+    .replace(/numsub/gi, 'Num -')
+    .replace(/numdiv/gi, 'Num /')
+    .replace(/numdec/gi, 'Num .')
+    .replace(/num(\d)/gi, 'Num $1');
+}
+
+function resolveActiveHotkeys(cfg) {
+  const presetId = (cfg && cfg.hotkeyPreset) || 'f-keys';
+  if (presetId === 'custom' && cfg && cfg.customHotkeys) {
+    const rec = (cfg.customHotkeys.record || 'F8').trim() || 'F8';
+    const send = (cfg.customHotkeys.sendOrScreen || 'F9').trim() || 'F9';
+    const cancel = (cfg.customHotkeys.cancelOrClear || 'F10').trim() || 'F10';
+    return {
+      id: 'custom',
+      record: rec,
+      sendOrScreen: send,
+      cancelOrClear: cancel,
+      recordLabel: formatHotkeyLabel(rec),
+      sendLabel: formatHotkeyLabel(send),
+      cancelLabel: formatHotkeyLabel(cancel)
+    };
+  }
+  return HOTKEY_PRESETS[presetId] || HOTKEY_PRESETS['f-keys'];
+}
+
 const DEFAULT_CONFIG = {
   configVersion: 3,
   activeTab: 'chatgpt',
@@ -65,6 +95,11 @@ const DEFAULT_CONFIG = {
   deepgramApiKey: '',
   whisperModel: 'ggml-base-q5_1.bin',
   hotkeyPreset: 'f-keys',
+  customHotkeys: {
+    record: 'F8',
+    sendOrScreen: 'F9',
+    cancelOrClear: 'F10'
+  },
   listenMode: 'hotkey',
   audioSource: 'mic',
   micDeviceId: 'default',
@@ -123,6 +158,10 @@ function loadConfig() {
         ...parsed,
         hudApiKeys: { ...(parsed.hudApiKeys || {}) },
         hudModels: { ...(parsed.hudModels || {}) },
+        customHotkeys: {
+          ...DEFAULT_CONFIG.customHotkeys,
+          ...(parsed.customHotkeys || {})
+        },
         windowBounds: {
           ...DEFAULT_CONFIG.windowBounds,
           ...(parsed.windowBounds || {})
@@ -142,7 +181,7 @@ function loadConfig() {
         } catch {}
       }
 
-      if (!HOTKEY_PRESETS[merged.hotkeyPreset]) {
+      if (merged.hotkeyPreset !== 'custom' && !HOTKEY_PRESETS[merged.hotkeyPreset]) {
         merged.hotkeyPreset = 'f-keys';
       }
       return merged;
@@ -166,6 +205,10 @@ function saveConfig(partial) {
     hudModels: {
       ...(current.hudModels || {}),
       ...(partial.hudModels || {})
+    },
+    customHotkeys: {
+      ...(current.customHotkeys || DEFAULT_CONFIG.customHotkeys),
+      ...(partial.customHotkeys || {})
     },
     windowBounds: {
       ...current.windowBounds,
@@ -192,6 +235,8 @@ module.exports = {
   DEFAULT_CONFIG,
   DEFAULT_SYSTEM_PROMPT,
   HOTKEY_PRESETS,
+  formatHotkeyLabel,
+  resolveActiveHotkeys,
   loadConfig,
   saveConfig
 };

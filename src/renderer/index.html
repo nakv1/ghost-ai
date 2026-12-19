@@ -68,7 +68,10 @@
 
       <section id="pane-hud" class="pane">
         <div class="hud-pane-header">
-          <span id="hud-status" class="hud-status-text">HUD</span>
+          <div class="ctrl-group" style="min-width:0; flex:1;">
+            <span id="hud-status" class="hud-status-text">HUD</span>
+            <select id="sel-hud-quick-model" class="compact-select hud-model-select" data-tip="Быстро сменить модель HUD (например, простую для тестов / основную для работы)"></select>
+          </div>
           <div class="ctrl-group">
             <button id="btn-hud-folder" class="chip-btn" data-tip="Загрузить папку любого проекта (код, презентации, PDF, Word)">+ Папка</button>
             <button id="btn-hud-files" class="chip-btn" data-tip="Загрузить файлы (.pptx, .docx, .pdf, .txt, код)">+ Файлы</button>
@@ -161,8 +164,25 @@
               1-е нажатие начинает запись (другие окна не теряют фокус), 2-е останавливает, очищает текст от шума и сразу шлёт вопрос в чат.
             </div>
             <div class="field">
-              <label><span>Удобные 3 соседние клавиши (под одну руку)</span></label>
+              <label>
+                <span>Готовый набор клавиш (или настрой свои ниже)</span>
+                <button type="button" id="btn-reset-hotkeys" class="link-btn">По умолчанию</button>
+              </label>
               <select id="sel-hotkey-preset"></select>
+            </div>
+            <div class="custom-hotkeys-grid">
+              <div class="hk-slot">
+                <span class="hk-slot-lbl">Запись / Авто</span>
+                <button type="button" id="btn-bind-record" class="hk-bind-btn" data-bind="record">F8</button>
+              </div>
+              <div class="hk-slot">
+                <span class="hk-slot-lbl">Отправить / скрин</span>
+                <button type="button" id="btn-bind-send" class="hk-bind-btn" data-bind="sendOrScreen">F9</button>
+              </div>
+              <div class="hk-slot">
+                <span class="hk-slot-lbl">Отмена / очистить</span>
+                <button type="button" id="btn-bind-cancel" class="hk-bind-btn" data-bind="cancelOrClear">F10</button>
+              </div>
             </div>
             <div class="field">
               <label>
@@ -260,8 +280,12 @@
                 <span>Модель</span>
                 <button type="button" id="btn-fetch-models" class="link-btn">↻ Загрузить модели</button>
               </label>
-              <input id="inp-hud-model" type="text" list="hud-models-datalist" placeholder="Выбери или впиши модель..." />
-              <datalist id="hud-models-datalist"></datalist>
+              <select id="sel-hud-model"></select>
+              <input id="inp-hud-model" type="text" placeholder="Впиши ID модели вручную..." style="display:none; margin-top:4px;" />
+              <details id="hud-model-guide" class="model-guide-details">
+                <summary>Какую модель выбрать? (скорость, качество и лимиты)</summary>
+                <div id="hud-model-guide-body" class="model-guide-body"></div>
+              </details>
             </div>
             <div id="field-hud-key" class="field">
               <label>
@@ -367,9 +391,11 @@
         <!-- Вкладка 5: Версия и обновления с GitHub -->
         <div id="stab-updates" class="stab-pane">
           <div class="sec-card">
-            <div class="sec-title">Ghost AI - версия и обновления с GitHub</div>
-            <div class="row-inline" style="justify-content:space-between;">
-              <span id="app-version-label" style="font-size:12.5px; color:var(--text-main); font-weight:600;">Версия 1.0.0</span>
+            <div class="update-top-row">
+              <div class="update-ver-group">
+                <span id="app-version-label" class="update-ver-title">Ghost AI v1.1.2</span>
+                <span id="update-badge" class="update-badge">Актуальная</span>
+              </div>
               <button type="button" class="link-btn" data-url="https://github.com/nakv1/ghost-ai">github.com/nakv1/ghost-ai ↗</button>
             </div>
             <div id="update-status-box" class="sec-note">
@@ -379,9 +405,9 @@
             <div id="update-progress-track" class="limit-track" style="display:none;">
               <div id="update-progress-bar" class="limit-bar" style="width:0%"></div>
             </div>
-            <div class="row-inline">
-              <button type="button" id="btn-check-updates" class="btn-neutral">Проверить обновления</button>
+            <div class="update-actions-row">
               <button type="button" id="btn-install-update" class="btn-primary" style="display:none;">Скачать и обновить</button>
+              <button type="button" id="btn-check-updates" class="btn-neutral">Проверить обновления</button>
               <button type="button" id="btn-open-release" class="btn-neutral" style="display:none;">Открыть релиз ↗</button>
             </div>
           </div>

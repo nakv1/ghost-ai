@@ -21,6 +21,7 @@
   const webviewGemini = document.getElementById('webview-gemini');
 
   const hudStatus = document.getElementById('hud-status');
+  const selHudQuickModel = document.getElementById('sel-hud-quick-model');
   const hudBody = document.getElementById('hud-body');
   const hudCtxBar = document.getElementById('hud-ctx-bar');
   const btnHudCtxToggle = document.getElementById('btn-hud-ctx-toggle');
@@ -52,6 +53,11 @@
   const btnCloseSettings = document.getElementById('btn-close-settings');
   const btnSaveSettings = document.getElementById('btn-save-settings');
   const selHotkeyPreset = document.getElementById('sel-hotkey-preset');
+  const btnResetHotkeys = document.getElementById('btn-reset-hotkeys');
+  const btnBindRecord = document.getElementById('btn-bind-record');
+  const btnBindSend = document.getElementById('btn-bind-send');
+  const btnBindCancel = document.getElementById('btn-bind-cancel');
+  const hkBindButtons = [btnBindRecord, btnBindSend, btnBindCancel];
   const selMicDevice = document.getElementById('sel-mic-device');
   const btnRefreshMics = document.getElementById('btn-refresh-mics');
   const chkWhisperBoost = document.getElementById('chk-whisper-boost');
@@ -69,6 +75,7 @@
   const settingsUpdateDot = document.getElementById('settings-update-dot');
   const tabUpdateDot = document.getElementById('tab-update-dot');
   const appVersionLabel = document.getElementById('app-version-label');
+  const updateBadge = document.getElementById('update-badge');
   const updateStatusBox = document.getElementById('update-status-box');
   const updateNotesBox = document.getElementById('update-notes-box');
   const updateProgressTrack = document.getElementById('update-progress-track');
@@ -97,9 +104,10 @@
 
   // Универсальный блок HUD в настройках
   const selHudProvider = document.getElementById('sel-hud-provider');
+  const selHudModel = document.getElementById('sel-hud-model');
   const inpHudModel = document.getElementById('inp-hud-model');
   const btnFetchModels = document.getElementById('btn-fetch-models');
-  const hudModelsDatalist = document.getElementById('hud-models-datalist');
+  const hudModelGuideBody = document.getElementById('hud-model-guide-body');
   const fieldHudKey = document.getElementById('field-hud-key');
   const lblHudKey = document.getElementById('lbl-hud-key');
   const btnHudKeyLink = document.getElementById('btn-hud-key-link');
@@ -124,7 +132,10 @@
   let contextSummary = { label: '', fileCount: 0, slideCount: 0, chunkCount: 0, totalChars: 0 };
   let draftHudKeys = {};
   let draftHudModels = {};
+  let draftCustomHotkeys = { record: 'F8', sendOrScreen: 'F9', cancelOrClear: 'F10' };
+  let activeBindSlot = null;
   let activeDraftProvider = 'groq';
+  let cachedProviderModels = {};
   let pendingUpdateInfo = null;
   let smallDownloading = false;
 
@@ -146,9 +157,148 @@
 
   const detector = new window.GhostQuestionDetector();
 
+  function formatHotkeyLabel(accel) {
+    return String(accel || '')
+      .replace(/CommandOrControl/g, 'Ctrl')
+      .replace(/nummult/gi, 'Num *')
+      .replace(/numadd/gi, 'Num +')
+      .replace(/numsub/gi, 'Num -')
+      .replace(/numdiv/gi, 'Num /')
+      .replace(/numdec/gi, 'Num .')
+      .replace(/num(\d)/gi, 'Num $1');
+  }
+
   function getActivePreset() {
     const id = (config && config.hotkeyPreset) || 'f-keys';
+    if (id === 'custom' && config && config.customHotkeys) {
+      const rec = config.customHotkeys.record || 'F8';
+      const send = config.customHotkeys.sendOrScreen || 'F9';
+      const cancel = config.customHotkeys.cancelOrClear || 'F10';
+      return {
+        id: 'custom',
+        record: rec,
+        sendOrScreen: send,
+        cancelOrClear: cancel,
+        recordLabel: formatHotkeyLabel(rec),
+        sendLabel: formatHotkeyLabel(send),
+        cancelLabel: formatHotkeyLabel(cancel)
+      };
+    }
     return hotkeyPresets[id] || { recordLabel: 'F8', sendLabel: 'F9', cancelLabel: 'F10' };
+  }
+
+  function setHotkeyCaptureSlot(slot) {
+    const prev = activeBindSlot;
+    activeBindSlot = slot || null;
+    if (Boolean(prev) !== Boolean(activeBindSlot)) {
+      api.suspendHotkeys(Boolean(activeBindSlot)).catch(() => {});
+    }
+    syncHotkeyBindButtons();
+  }
+
+  function syncHotkeyBindButtons() {
+    btnBindRecord.textContent = activeBindSlot === 'record' ? 'Нажми...' : formatHotkeyLabel(draftCustomHotkeys.record);
+    btnBindSend.textContent = activeBindSlot === 'sendOrScreen' ? 'Нажми...' : formatHotkeyLabel(draftCustomHotkeys.sendOrScreen);
+    btnBindCancel.textContent = activeBindSlot === 'cancelOrClear' ? 'Нажми...' : formatHotkeyLabel(draftCustomHotkeys.cancelOrClear);
+    hkBindButtons.forEach((b) => b.classList.toggle('capturing', b.dataset.bind === activeBindSlot));
+  }
+
+  function keyEventToElectronAccelerator(e) {
+    const code = e.code || '';
+    if (['ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight'].includes(code)) {
+      return null;
+    }
+
+    const mods = [];
+    if (e.ctrlKey) mods.push('CommandOrControl');
+    if (e.altKey) mods.push('Alt');
+    if (e.shiftKey) mods.push('Shift');
+
+    let key = '';
+    const numMap = {
+      NumpadMultiply: 'nummult',
+      NumpadAdd: 'numadd',
+      NumpadSubtract: 'numsub',
+      NumpadDivide: 'numdiv',
+      NumpadDecimal: 'numdec'
+    };
+
+    if (/^F([1-9]|1[0-2])$/.test(code)) {
+      key = code;
+    } else if (numMap[code]) {
+      key = numMap[code];
+    } else if (/^Numpad([0-9])$/.test(code)) {
+      key = 'num' + code.slice(6);
+    } else if (['Insert', 'Pause', 'ScrollLock', 'Home', 'End', 'PageUp', 'PageDown'].includes(code)) {
+      key = code;
+    } else if (code === 'Space') {
+      if (!mods.length) return 'INVALID_BARE';
+      key = 'Space';
+    } else if (/^Key([A-Z])$/.test(code)) {
+      if (!mods.length) return 'INVALID_BARE';
+      key = code.slice(3);
+    } else if (/^Digit([0-9])$/.test(code)) {
+      if (!mods.length) return 'INVALID_BARE';
+      key = code.slice(5);
+    } else {
+      return 'INVALID_BARE';
+    }
+
+    return [...mods, key].join('+');
+  }
+
+  function getClientModelInfo(providerId, modelId) {
+    const meta = hudProviders[providerId] || hudProviders.groq || {};
+    const id = String(modelId || '').trim();
+    const exact = meta.modelInfo && meta.modelInfo[id];
+    if (exact) return exact;
+
+    const lower = id.toLowerCase();
+    const limitHint = meta.defaultLimitHint || 'По тарифу провайдера';
+    if (/vision|scout|maverick|pixtral/.test(lower)) {
+      return { short: 'Скрины F9', role: 'Скрины F9', speed: '~0.8с', limitHint, desc: 'Поддерживает изображения' };
+    }
+    if (/instant|mini|flash-lite|nano|(?:^|[-_:.])(?:3b|7b|8b|9b)\b/.test(lower)) {
+      return { short: 'Для тестов (~0.4с)', role: 'Тесты / быстро', speed: '~0.4с', limitHint, desc: 'Быстрый ответ' };
+    }
+    if (/(?:^|[-_:.])(?:27b|32b)\b/.test(lower)) {
+      return { short: 'Русский и код (~0.6с)', role: 'Выступление / код', speed: '~0.6с', limitHint, desc: 'Сильная и быстрая модель' };
+    }
+    if (/(?:^|[-_:.])(?:70b|120b)\b|\bpro\b|large|sonnet|4o\b|reasoner/.test(lower)) {
+      return { short: 'Умная (~0.9с)', role: 'Выступление', speed: '~0.9с', limitHint, desc: 'Высокое качество' };
+    }
+    return { short: '', role: 'Универсал', speed: '~0.7с', limitHint, desc: '' };
+  }
+
+  function formatClientModelLabel(providerId, modelId) {
+    const id = String(modelId || '').trim();
+    if (!id) return '';
+    const cleanName = id.replace(/^[^/]+\//, '');
+    const info = getClientModelInfo(providerId, id);
+    return info.short ? `${cleanName} - ${info.short}` : cleanName;
+  }
+
+  function populateQuickHudModelSelect(liveList = null) {
+    if (!selHudQuickModel || !config) return;
+    const pid = config.hudProvider || 'groq';
+    const meta = hudProviders[pid] || { models: [], defaultModel: '' };
+    const current = (config.hudModels && config.hudModels[pid]) || meta.defaultModel || '';
+    if (Array.isArray(liveList) && liveList.length) {
+      cachedProviderModels[pid] = liveList;
+    }
+    const baseList = cachedProviderModels[pid] || meta.models || [];
+    const merged = Array.from(new Set([current, ...baseList].filter(Boolean)));
+    selHudQuickModel.innerHTML = '';
+    for (const m of merged) {
+      const opt = document.createElement('option');
+      opt.value = m;
+      opt.textContent = formatClientModelLabel(pid, m);
+      selHudQuickModel.appendChild(opt);
+    }
+    if (current) {
+      selHudQuickModel.value = current;
+      selHudQuickModel.dataset.tip = `Модель HUD: ${formatClientModelLabel(pid, current)}`;
+    }
   }
 
   function showToast(msg, ms = 2500) {
@@ -345,12 +495,12 @@
     if (!Number.isFinite(rem) || !Number.isFinite(lim) || lim <= 0) return '';
     const pct = Math.max(0, Math.min(100, Math.round((rem / lim) * 100)));
     const barCls = pct <= 15 ? 'low' : pct <= 40 ? 'warn' : '';
-    const resetNote = resetStr ? ` · сброс ${escapeHtml(resetStr)}` : '';
+    const resetNote = resetStr ? ` · сброс через ${escapeHtml(resetStr)}` : '';
     return `
       <div class="limit-row">
         <div class="limit-row-head">
-          <span>${escapeHtml(label)}${resetNote}</span>
-          <strong>${rem.toLocaleString('ru-RU')} / ${lim.toLocaleString('ru-RU')}${unit ? ' ' + escapeHtml(unit) : ''} (${pct}%)</strong>
+          <span>Осталось ${escapeHtml(label)}${resetNote}</span>
+          <strong>${rem.toLocaleString('ru-RU')} из ${lim.toLocaleString('ru-RU')}${unit ? ' ' + escapeHtml(unit) : ''} (${pct}%)</strong>
         </div>
         <div class="limit-track">
           <div class="limit-bar ${barCls}" style="width:${pct}%"></div>
@@ -365,26 +515,31 @@
     const h = hud.headers || null;
     if (h) {
       const bars = [
-        buildLimitBarHtml('Запросы', h.remainingRequests, h.limitRequests, '', h.resetRequests),
-        buildLimitBarHtml('Токены', h.remainingTokens, h.limitTokens, '', h.resetTokens)
+        buildLimitBarHtml('запросов', h.remainingRequests, h.limitRequests, '', h.resetRequests),
+        buildLimitBarHtml('токенов', h.remainingTokens, h.limitTokens, '', h.resetTokens)
       ].filter(Boolean);
-      const head = `<div style="margin-bottom:6px;">Провайдер: <strong>${escapeHtml(hud.provider || config?.hudProvider || 'HUD')}</strong>${hud.model ? ` · <code>${escapeHtml(hud.model)}</code>` : ''} · за сессию: <strong>${hud.sessionRequests || 0}</strong></div>`;
-      limitsHudBox.innerHTML = head + (bars.length ? bars.join('') : '<div>Заголовки лимитов получены, но лимит не ограничен.</div>');
+      const remReq = Number(h.remainingRequests);
+      const limReq = Number(h.limitRequests);
+      const lowWarn = Number.isFinite(remReq) && Number.isFinite(limReq) && limReq > 0 && (remReq / limReq) <= 0.15
+        ? '<div class="limit-tip">Лимит этой модели почти закончился - при 0 Ghost AI сам переключит её на запасную, либо выбери другую модель прямо в шапке HUD.</div>'
+        : '';
+      const head = `<div style="margin-bottom:6px;">Провайдер: <strong>${escapeHtml(hud.provider || config?.hudProvider || 'HUD')}</strong>${hud.model ? ` · <code>${escapeHtml(hud.model)}</code>` : ''} · сделано за сессию: <strong>${hud.sessionRequests || 0}</strong></div>`;
+      limitsHudBox.innerHTML = head + (bars.length ? bars.join('') : '<div>Заголовки лимитов получены, ограничений не достигнуто.</div>') + lowWarn;
     } else if (hud.sessionRequests > 0) {
       limitsHudBox.innerHTML = `<div>Провайдер: <strong>${escapeHtml(hud.provider || config?.hudProvider || 'HUD')}</strong>${hud.model ? ` · <code>${escapeHtml(hud.model)}</code>` : ''}</div><div>Запросов за эту сессию: <strong>${hud.sessionRequests}</strong>. Этот провайдер не присылает остаток в ответах API - полную статистику смотри в кабинете ниже.</div>`;
     }
 
     const stt = data.stt || {};
     const sh = stt.headers || null;
-    const isLocalStt = stt.engine && !['groq-whisper', 'openai-whisper', 'deepgram-live'].includes(stt.engine);
+    const isLocalStt = stt.engine && !['groq-whisper', 'groq-whisper-v3', 'openai-whisper', 'deepgram-live'].includes(stt.engine);
     if (isLocalStt) {
       limitsSttBox.innerHTML = `<div>Активен локальный движок <strong>${escapeHtml(stt.engine)}</strong> - работает на твоём ПК, <strong>без лимитов</strong> (за сессию: ${stt.sessionRequests || 0}).</div>`;
     } else if (sh) {
       const bars = [
-        buildLimitBarHtml('Запросы аудио', sh.remainingRequests, sh.limitRequests, '', sh.resetRequests),
-        buildLimitBarHtml('Секунды аудио', sh.remainingAudioSec, sh.limitAudioSec, 'сек')
+        buildLimitBarHtml('запросов аудио', sh.remainingRequests, sh.limitRequests, '', sh.resetRequests),
+        buildLimitBarHtml('секунд аудио', sh.remainingAudioSec, sh.limitAudioSec, 'сек')
       ].filter(Boolean);
-      const head = `<div style="margin-bottom:6px;">Движок: <strong>${escapeHtml(stt.engine || config?.whisperModel || 'STT')}</strong> · за сессию: <strong>${stt.sessionRequests || 0}</strong></div>`;
+      const head = `<div style="margin-bottom:6px;">Движок: <strong>${escapeHtml(stt.engine || config?.whisperModel || 'STT')}</strong> · сделано за сессию: <strong>${stt.sessionRequests || 0}</strong></div>`;
       limitsSttBox.innerHTML = head + (bars.length ? bars.join('') : '<div>Лимиты активны, ограничений не достигнуто.</div>');
     } else if (stt.sessionRequests > 0) {
       limitsSttBox.innerHTML = `<div>Движок: <strong>${escapeHtml(stt.engine || config?.whisperModel || 'STT')}</strong> · распознаваний за сессию: <strong>${stt.sessionRequests}</strong>.</div>`;
@@ -465,6 +620,11 @@
     groqOpt.textContent = 'Groq Cloud (0.3с)';
     selWhisperModel.appendChild(groqOpt);
 
+    const groqV3Opt = document.createElement('option');
+    groqV3Opt.value = 'groq-whisper-v3';
+    groqV3Opt.textContent = 'Groq v3 Full (в шуме)';
+    selWhisperModel.appendChild(groqV3Opt);
+
     const dgOpt = document.createElement('option');
     dgOpt.value = 'deepgram-live';
     dgOpt.textContent = 'Deepgram Live (поток)';
@@ -500,7 +660,7 @@
 
   function updateWhisperStatusBadge(state) {
     if (!state) return;
-    if (config.whisperModel === 'groq-whisper') { sttStatus.textContent = 'Groq готов'; return; }
+    if (config.whisperModel === 'groq-whisper' || config.whisperModel === 'groq-whisper-v3') { sttStatus.textContent = 'Groq готов'; return; }
     if (config.whisperModel === 'deepgram-live') { sttStatus.textContent = 'Deepgram готов'; return; }
     if (config.whisperModel === 'openai-whisper') { sttStatus.textContent = 'OpenAI готов'; return; }
     if (state.status === 'starting') sttStatus.textContent = 'Загрузка...';
@@ -519,6 +679,10 @@
       opt.textContent = p.label;
       selHotkeyPreset.appendChild(opt);
     }
+    const customOpt = document.createElement('option');
+    customOpt.value = 'custom';
+    customOpt.textContent = 'Свои клавиши (выбраны вручную ниже)';
+    selHotkeyPreset.appendChild(customOpt);
   }
 
   function populateHudProvidersSelect() {
@@ -531,13 +695,112 @@
     }
   }
 
-  function setModelsDatalist(list) {
-    hudModelsDatalist.innerHTML = '';
-    for (const m of list || []) {
+  function getProviderModelPool(providerId, extraModel = '') {
+    const meta = hudProviders[providerId] || hudProviders.groq || {};
+    const live = Array.isArray(cachedProviderModels[providerId]) ? cachedProviderModels[providerId] : [];
+    const preset = Array.isArray(meta.models) ? meta.models : [];
+    const base = live.length ? [...live, ...preset] : preset;
+    return Array.from(new Set([...(extraModel ? [extraModel] : []), ...base].filter(Boolean)));
+  }
+
+  function populateSettingsHudModelSelect(providerId, selectedModel) {
+    if (!selHudModel) return;
+    const chosen = String(selectedModel || '').trim();
+    const pool = getProviderModelPool(providerId, chosen);
+
+    selHudModel.innerHTML = '';
+    for (const m of pool) {
       const opt = document.createElement('option');
       opt.value = m;
-      hudModelsDatalist.appendChild(opt);
+      opt.textContent = formatClientModelLabel(providerId, m);
+      selHudModel.appendChild(opt);
     }
+    const manualOpt = document.createElement('option');
+    manualOpt.value = '__custom__';
+    manualOpt.textContent = 'Вписать свою модель вручную...';
+    selHudModel.appendChild(manualOpt);
+
+    if (providerId === 'custom' && !pool.length) {
+      selHudModel.value = '__custom__';
+      inpHudModel.style.display = 'block';
+    } else if (chosen && pool.includes(chosen)) {
+      selHudModel.value = chosen;
+      inpHudModel.style.display = 'none';
+    } else if (pool.length) {
+      selHudModel.value = pool[0];
+      inpHudModel.value = pool[0];
+      inpHudModel.style.display = 'none';
+    } else {
+      selHudModel.value = '__custom__';
+      inpHudModel.style.display = 'block';
+    }
+  }
+
+  function renderHudModelGuide(providerId) {
+    if (!hudModelGuideBody) return;
+    const meta = hudProviders[providerId] || hudProviders.groq;
+    if (!meta) return;
+
+    const current = (inpHudModel.value || '').trim();
+    const models = getProviderModelPool(providerId, current);
+
+    if (!models.length) {
+      hudModelGuideBody.innerHTML = `
+        <div class="model-guide-note">
+          Впиши название модели своего сервера или нажми «↻ Загрузить модели» выше.
+        </div>
+      `;
+      return;
+    }
+
+    const rowsHtml = models.map((m) => {
+      const info = getClientModelInfo(providerId, m);
+      const cleanName = m.replace(/^[^/]+\//, '');
+      const isSelected = m === current;
+      return `
+        <tr class="model-guide-row${isSelected ? ' selected' : ''}" data-model="${escapeHtml(m)}">
+          <td>
+            <span class="mg-name">${escapeHtml(cleanName)}</span>
+            ${info.desc ? `<span class="mg-desc">${escapeHtml(info.desc)}</span>` : ''}
+          </td>
+          <td><span class="mg-role">${escapeHtml(info.role)}</span></td>
+          <td class="mg-speed">${escapeHtml(info.speed)}</td>
+          <td class="mg-limit">${escapeHtml(info.limitHint)}</td>
+        </tr>
+      `;
+    }).join('');
+
+    hudModelGuideBody.innerHTML = `
+      <table class="model-guide-table">
+        <thead>
+          <tr>
+            <th>Модель (клик - выбрать)</th>
+            <th>Для чего</th>
+            <th>Скорость</th>
+            <th>Лимит (ориентир)</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+      <div class="model-guide-note">
+        Совет: для тестов бери быструю (8b / Flash), на выступление - умную (120b / Qwen 32b / 70b). Бесплатный запас на случай лимитов: <strong>Cerebras</strong> (~0.2с, ~500+ вопр./день) или <strong>Gemini 2.5 Flash</strong>.
+      </div>
+      <div class="model-guide-note">
+        Цифры лимитов ориентировочные (зависят от тарифа провайдера). Точный остаток запросов всегда виден во вкладке <strong>Лимиты</strong>.
+      </div>
+    `;
+
+    hudModelGuideBody.querySelectorAll('.model-guide-row').forEach((row) => {
+      row.addEventListener('click', () => {
+        const picked = row.dataset.model;
+        if (!picked) return;
+        inpHudModel.value = picked;
+        draftHudModels[providerId] = picked;
+        populateSettingsHudModelSelect(providerId, picked);
+        renderHudModelGuide(providerId);
+        showToast(`Выбрана: ${formatClientModelLabel(providerId, picked)} (нажми «Сохранить»)`, 2200);
+      });
+    });
   }
 
   function syncHudProviderFields(providerId) {
@@ -545,10 +808,11 @@
     if (!meta) return;
 
     activeDraftProvider = providerId;
-    setModelsDatalist(meta.models || []);
-
-    inpHudModel.value = draftHudModels[providerId] || meta.defaultModel || '';
+    const chosenModel = draftHudModels[providerId] || meta.defaultModel || '';
+    inpHudModel.value = chosenModel;
     inpHudModel.placeholder = meta.defaultModel || 'Имя модели';
+    populateSettingsHudModelSelect(providerId, chosenModel);
+    renderHudModelGuide(providerId);
 
     fieldHudKey.style.display = meta.noKeyRequired ? 'none' : 'flex';
     lblHudKey.textContent = meta.usesGroqKey
@@ -680,9 +944,16 @@
         text: clean,
         history: hudHistory.slice(-10)
       });
-      if (res.autoSwitchedModel) {
+      if (res.autoSwitchedModel || res.autoSwitchedProvider) {
         config = await api.getConfig();
-        showToast(`Автовыбрана рабочая модель: ${res.autoSwitchedModel}`, 3200);
+        populateQuickHudModelSelect();
+        const reasonPrefix = res.autoSwitchReason === 'rate-limit'
+          ? 'Лимит исчерпан -> переключил на '
+          : 'Автовыбрана модель: ';
+        const label = res.autoSwitchedProvider
+          ? `${res.autoSwitchedProvider} / ${res.autoSwitchedModel}`
+          : res.autoSwitchedModel;
+        showToast(`${reasonPrefix}${label}`, 3600);
       }
       hudHistory.push({
         question: clean,
@@ -806,6 +1077,9 @@
 
     try {
       const res = await api.whisperTranscribe(next.wavBytes);
+      if (res && res.fallbackUsed) {
+        showToast(`Лимит голоса исчерпан -> переключил на ${res.fallbackUsed}`, 3400);
+      }
       await handleFinalRecognizedText(res.text, { mode: next.mode, latencyMs: res.latencyMs, peakRms: next.peakRms });
     } catch (err) {
       sttStatus.textContent = 'Ошибка STT';
@@ -1019,14 +1293,18 @@
     if (!info) return;
     pendingUpdateInfo = info;
     if (info.currentVersion) {
-      appVersionLabel.textContent = `Версия ${info.currentVersion}`;
+      appVersionLabel.textContent = `Ghost AI v${info.currentVersion}`;
     }
 
     if (info.hasUpdate) {
       settingsUpdateDot.classList.add('show');
       tabUpdateDot.classList.add('show');
+      if (updateBadge) {
+        updateBadge.textContent = `Доступна v${info.latestVersion}`;
+        updateBadge.classList.add('has-update');
+      }
       const sizeMb = info.asset && info.asset.size ? ` (${(info.asset.size / (1024 * 1024)).toFixed(0)} МБ)` : '';
-      updateStatusBox.innerHTML = `Доступна новая версия <strong>v${escapeHtml(info.latestVersion)}</strong>${sizeMb}!`;
+      updateStatusBox.innerHTML = `Вышла новая версия <strong>v${escapeHtml(info.latestVersion)}</strong>${sizeMb}. После тихой установки программа сама перезапустится.`;
       if (info.notes) {
         updateNotesBox.style.display = 'block';
         updateNotesBox.textContent = info.notes;
@@ -1039,6 +1317,10 @@
     } else if (info.noReleasesYet) {
       settingsUpdateDot.classList.remove('show');
       tabUpdateDot.classList.remove('show');
+      if (updateBadge) {
+        updateBadge.textContent = 'Актуальная';
+        updateBadge.classList.remove('has-update');
+      }
       updateStatusBox.textContent = `Установлена актуальная версия v${info.currentVersion}. Релизы на GitHub ещё не опубликованы.`;
       updateNotesBox.style.display = 'none';
       btnInstallUpdate.style.display = 'none';
@@ -1046,6 +1328,10 @@
     } else {
       settingsUpdateDot.classList.remove('show');
       tabUpdateDot.classList.remove('show');
+      if (updateBadge) {
+        updateBadge.textContent = 'Актуальная';
+        updateBadge.classList.remove('has-update');
+      }
       updateStatusBox.textContent = `У тебя установлена последняя версия Ghost AI (v${info.currentVersion}).`;
       updateNotesBox.style.display = 'none';
       btnInstallUpdate.style.display = 'none';
@@ -1055,7 +1341,20 @@
 
   async function openSettings(initialTab = null) {
     if (initialTab) switchSettingsTab(initialTab);
-    selHotkeyPreset.value = config.hotkeyPreset || 'f-keys';
+    activeBindSlot = null;
+    const presetId = config.hotkeyPreset || 'f-keys';
+    selHotkeyPreset.value = presetId;
+    if (presetId === 'custom' && config.customHotkeys) {
+      draftCustomHotkeys = { ...config.customHotkeys };
+    } else {
+      const p = hotkeyPresets[presetId] || hotkeyPresets['f-keys'];
+      draftCustomHotkeys = {
+        record: p?.record || 'F8',
+        sendOrScreen: p?.sendOrScreen || 'F9',
+        cancelOrClear: p?.cancelOrClear || 'F10'
+      };
+    }
+    syncHotkeyBindButtons();
     chkWhisperBoost.checked = config.whisperBoost !== false;
     chkAiCleanup.checked = config.aiCleanup !== false;
     chkMicAgc.checked = Boolean(config.micAgc);
@@ -1102,7 +1401,10 @@
   btnMin.addEventListener('click', () => api.minimizeWindow());
   btnClose.addEventListener('click', () => api.closeApp());
   btnSettings.addEventListener('click', () => openSettings());
-  btnCloseSettings.addEventListener('click', () => settingsDrawer.classList.remove('open'));
+  btnCloseSettings.addEventListener('click', () => {
+    setHotkeyCaptureSlot(null);
+    settingsDrawer.classList.remove('open');
+  });
   stabButtons.forEach((b) => {
     b.addEventListener('click', () => switchSettingsTab(b.dataset.stab));
   });
@@ -1261,6 +1563,29 @@
     syncHudProviderFields(selHudProvider.value);
   });
 
+  selHudModel.addEventListener('change', () => {
+    const val = selHudModel.value;
+    if (val === '__custom__') {
+      inpHudModel.style.display = 'block';
+      inpHudModel.focus();
+      inpHudModel.select();
+      return;
+    }
+    inpHudModel.style.display = 'none';
+    inpHudModel.value = val;
+    if (activeDraftProvider) {
+      draftHudModels[activeDraftProvider] = val;
+      renderHudModelGuide(activeDraftProvider);
+    }
+  });
+
+  inpHudModel.addEventListener('input', () => {
+    if (activeDraftProvider) {
+      draftHudModels[activeDraftProvider] = inpHudModel.value.trim();
+      renderHudModelGuide(activeDraftProvider);
+    }
+  });
+
   inpGroqKey.addEventListener('input', () => {
     draftHudKeys.groq = inpGroqKey.value.trim();
     if (activeDraftProvider === 'groq') inpHudKey.value = inpGroqKey.value.trim();
@@ -1285,10 +1610,15 @@
           groqApiKey: inpGroqKey.value.trim()
         }
       });
-      setModelsDatalist(list);
+      cachedProviderModels[selHudProvider.value] = list;
       if (list.length && !list.includes(inpHudModel.value.trim())) {
         inpHudModel.value = list[0];
         draftHudModels[selHudProvider.value] = list[0];
+      }
+      populateSettingsHudModelSelect(selHudProvider.value, inpHudModel.value.trim());
+      renderHudModelGuide(selHudProvider.value);
+      if (selHudProvider.value === (config.hudProvider || 'groq')) {
+        populateQuickHudModelSelect(list);
       }
       hudTestResult.style.color = '#86efac';
       hudTestResult.textContent = `Загружено моделей: ${list.length} (выбрана ${inpHudModel.value})`;
@@ -1313,6 +1643,8 @@
       if (res.model && res.model !== inpHudModel.value.trim()) {
         inpHudModel.value = res.model;
         draftHudModels[selHudProvider.value] = res.model;
+        populateSettingsHudModelSelect(selHudProvider.value, res.model);
+        renderHudModelGuide(selHudProvider.value);
       }
       hudTestResult.style.color = '#86efac';
       hudTestResult.textContent = `OK (${(res.latencyMs / 1000).toFixed(2)}с · ${res.model})`;
@@ -1343,6 +1675,61 @@
   btnRefreshMics.addEventListener('click', async () => {
     await loadMicDevices();
     showToast('Список микрофонов обновлён');
+  });
+
+  selHotkeyPreset.addEventListener('change', () => {
+    setHotkeyCaptureSlot(null);
+    const id = selHotkeyPreset.value;
+    if (id !== 'custom' && hotkeyPresets[id]) {
+      draftCustomHotkeys = {
+        record: hotkeyPresets[id].record,
+        sendOrScreen: hotkeyPresets[id].sendOrScreen,
+        cancelOrClear: hotkeyPresets[id].cancelOrClear
+      };
+    }
+    syncHotkeyBindButtons();
+  });
+
+  btnResetHotkeys.addEventListener('click', () => {
+    setHotkeyCaptureSlot(null);
+    selHotkeyPreset.value = 'f-keys';
+    draftCustomHotkeys = { record: 'F8', sendOrScreen: 'F9', cancelOrClear: 'F10' };
+    syncHotkeyBindButtons();
+    showToast('Сброшено на F8 / F9 / F10 (нажми «Сохранить»)');
+  });
+
+  hkBindButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setHotkeyCaptureSlot(activeBindSlot === btn.dataset.bind ? null : btn.dataset.bind);
+    });
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (!activeBindSlot || !settingsDrawer.classList.contains('open')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.code === 'Escape') {
+      setHotkeyCaptureSlot(null);
+      return;
+    }
+    const accel = keyEventToElectronAccelerator(e);
+    if (!accel) return; // Нажат только модификатор Ctrl/Alt/Shift - ждём саму клавишу
+    if (accel === 'INVALID_BARE') {
+      showToast('Выбери F1-F12, NumPad, Insert или комбинацию с Ctrl/Alt', 2400);
+      return;
+    }
+    draftCustomHotkeys[activeBindSlot] = accel;
+    selHotkeyPreset.value = 'custom';
+    setHotkeyCaptureSlot(null);
+  }, true);
+
+  selHudQuickModel.addEventListener('change', async () => {
+    const pid = config.hudProvider || 'groq';
+    const nextModel = selHudQuickModel.value;
+    if (!nextModel) return;
+    config = await api.saveConfig({ hudModels: { [pid]: nextModel } });
+    selHudQuickModel.dataset.tip = `Модель HUD: ${formatClientModelLabel(pid, nextModel)}`;
+    showToast(`Модель HUD: ${formatClientModelLabel(pid, nextModel)}`, 2000);
   });
 
   btnDownloadSmall.addEventListener('click', async () => {
@@ -1402,12 +1789,14 @@
   });
 
   btnSaveSettings.addEventListener('click', async () => {
+    setHotkeyCaptureSlot(null);
     flushCurrentDraftProvider();
     const prevMic = config.micDeviceId;
     const prevAgc = config.micAgc;
 
     const saved = await api.saveConfig({
       hotkeyPreset: selHotkeyPreset.value,
+      customHotkeys: draftCustomHotkeys,
       micDeviceId: selMicDevice.value,
       whisperBoost: chkWhisperBoost.checked,
       aiCleanup: chkAiCleanup.checked,
@@ -1440,6 +1829,7 @@
     }
 
     syncRecordButtonIdle();
+    populateQuickHudModelSelect();
     if (config.activeTab === 'hud' && !hudHistory.length) {
       renderHudEmpty();
     }
@@ -1592,13 +1982,21 @@
 
     const appInfo = await api.getAppInfo();
     if (appInfo && appInfo.version) {
-      appVersionLabel.textContent = `Версия ${appInfo.version}`;
+      appVersionLabel.textContent = `Ghost AI v${appInfo.version}`;
     }
     if (appInfo && appInfo.lastCheck) {
       renderUpdateInfo(appInfo.lastCheck);
     }
 
+    populateQuickHudModelSelect();
     await switchTab(config.activeTab || 'chatgpt');
+
+    // Тихо подтягиваем реальный список моделей активного HUD-провайдера в фоне для быстрого селектора в шапке HUD
+    if (hasActiveHudKey()) {
+      api.fetchHudModels({ providerId: config.hudProvider || 'groq' })
+        .then((list) => populateQuickHudModelSelect(list))
+        .catch(() => {});
+    }
   }
 
   init();

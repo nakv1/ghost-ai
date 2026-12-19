@@ -9,13 +9,23 @@ const HUD_PROVIDERS = {
     modelsUrl: 'https://api.groq.com/openai/v1/models',
     defaultModel: 'openai/gpt-oss-20b',
     visionModel: 'meta-llama/llama-4-scout-17b-16e-instruct',
+    defaultLimitHint: '~100-1000 вопр./день (беспл.)',
     models: [
-      'openai/gpt-oss-20b',
       'openai/gpt-oss-120b',
+      'qwen/qwen3-32b',
+      'openai/gpt-oss-20b',
       'llama-3.3-70b-versatile',
       'llama-3.1-8b-instant',
       'meta-llama/llama-4-scout-17b-16e-instruct'
     ],
+    modelInfo: {
+      'openai/gpt-oss-120b': { short: 'Для выступления (~0.7с)', role: 'Выступление', speed: '~0.7с', limitHint: '~100-1000 вопр./день', desc: 'Умная и чёткая на русском' },
+      'qwen/qwen3-32b': { short: 'Русский и код (~0.6с)', role: 'Русский / код', speed: '~0.6с', limitHint: '~1000 вопр./день', desc: 'Сильна в теории и коде' },
+      'openai/gpt-oss-20b': { short: 'Баланс (~0.4с)', role: 'Баланс', speed: '~0.4с', limitHint: '~100 вопр./день', desc: 'Быстрая на каждый день' },
+      'llama-3.3-70b-versatile': { short: 'Универсал (~0.5с)', role: 'Универсал', speed: '~0.5с', limitHint: '~1000 вопр./день', desc: 'Надёжный запасной вариант' },
+      'llama-3.1-8b-instant': { short: 'Для тестов (~0.3с)', role: 'Тесты', speed: '~0.3с', limitHint: '~14 400 вопр./день', desc: 'Огромный лимит, простая' },
+      'meta-llama/llama-4-scout-17b-16e-instruct': { short: 'Скрины F9 (~0.6с)', role: 'Скрины F9', speed: '~0.6с', limitHint: '~1000 вопр./день', desc: 'Понимает слайды и фото' }
+    },
     keyUrl: 'https://console.groq.com/keys',
     keyHint: 'gsk_... (используется твой же ключ Groq!)',
     setupSteps: [
@@ -32,7 +42,13 @@ const HUD_PROVIDERS = {
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     defaultModel: 'gemini-2.5-flash',
     visionModel: 'gemini-2.5-flash',
+    defaultLimitHint: '~250-1500 вопр./день (беспл.)',
     models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
+    modelInfo: {
+      'gemini-2.5-flash': { short: 'Выступление и F9 (~1.0с)', role: 'Выступление / F9', speed: '~1.0с', limitHint: '~250-500 вопр./день', desc: 'Быстрая, видит экран и файлы' },
+      'gemini-2.5-pro': { short: 'Сложные темы (~2.0с)', role: 'Сложные темы', speed: '~2.0с', limitHint: '~50-100 вопр./день', desc: 'Максимальная глубина ответа' },
+      'gemini-2.0-flash': { short: 'Для тестов (~0.7с)', role: 'Тесты / запас', speed: '~0.7с', limitHint: '~1500 вопр./день', desc: 'Большой бесплатный лимит' }
+    },
     keyUrl: 'https://aistudio.google.com/apikey',
     keyHint: 'AIzaSy...',
     setupSteps: [
@@ -47,7 +63,13 @@ const HUD_PROVIDERS = {
     label: 'Cerebras (Бесплатно, сверхбыстрый ~0.2с)',
     baseUrl: 'https://api.cerebras.ai/v1/chat/completions',
     defaultModel: 'llama-3.3-70b',
-    models: ['llama-3.3-70b', 'llama3.1-8b', 'qwen-3-32b'],
+    defaultLimitHint: '~1M ток./день (~500+ вопр.)',
+    models: ['llama-3.3-70b', 'qwen-3-32b', 'llama3.1-8b'],
+    modelInfo: {
+      'llama-3.3-70b': { short: 'Для выступления (~0.2с)', role: 'Выступление', speed: '~0.2с', limitHint: '~500+ вопр./день', desc: 'Мгновенный ответ (1M ток.)' },
+      'qwen-3-32b': { short: 'Русский и код (~0.2с)', role: 'Русский / код', speed: '~0.2с', limitHint: '~500+ вопр./день', desc: 'Сверхбыстрая на русском' },
+      'llama3.1-8b': { short: 'Для тестов (~0.15с)', role: 'Тесты', speed: '~0.15с', limitHint: '~1000+ вопр./день', desc: 'Лёгкая, для прогона' }
+    },
     keyUrl: 'https://cloud.cerebras.ai',
     keyHint: 'csk-...',
     setupSteps: [
@@ -63,6 +85,7 @@ const HUD_PROVIDERS = {
     baseUrl: 'https://openrouter.ai/api/v1/chat/completions',
     defaultModel: 'meta-llama/llama-3.3-70b-instruct:free',
     visionModel: 'google/gemini-2.0-flash-exp:free',
+    defaultLimitHint: '~50 вопр./день (:free) или баланс',
     models: [
       'meta-llama/llama-3.3-70b-instruct:free',
       'google/gemini-2.0-flash-exp:free',
@@ -70,6 +93,13 @@ const HUD_PROVIDERS = {
       'openai/gpt-4o-mini',
       'anthropic/claude-3.5-sonnet'
     ],
+    modelInfo: {
+      'meta-llama/llama-3.3-70b-instruct:free': { short: 'Бесплатно (~1.2с)', role: 'Выступление', speed: '~1.2с', limitHint: '~50 вопр./день (:free)', desc: 'Бесплатная 70B без карты' },
+      'google/gemini-2.0-flash-exp:free': { short: 'Скрины F9 (:free)', role: 'Скрины F9', speed: '~1.0с', limitHint: '~50 вопр./день (:free)', desc: 'Видит слайды и код' },
+      'deepseek/deepseek-chat-v3-0324:free': { short: 'Русский / код (:free)', role: 'Русский / код', speed: '~1.8с', limitHint: '~50 вопр./день (:free)', desc: 'Сильна в теории и коде' },
+      'openai/gpt-4o-mini': { short: 'Баланс (~0.9с)', role: 'Баланс', speed: '~0.9с', limitHint: 'По балансу (~$0.15/1M)', desc: 'Стабильно без очередей' },
+      'anthropic/claude-3.5-sonnet': { short: 'Топ-качество (~1.8с)', role: 'Сложные темы', speed: '~1.8с', limitHint: 'По балансу', desc: 'Очень точные ответы' }
+    },
     keyUrl: 'https://openrouter.ai/keys',
     keyHint: 'sk-or-v1-...',
     setupSteps: [
@@ -85,7 +115,13 @@ const HUD_PROVIDERS = {
     baseUrl: 'https://api.mistral.ai/v1/chat/completions',
     defaultModel: 'mistral-small-latest',
     visionModel: 'pixtral-12b-2409',
+    defaultLimitHint: '~500 вопр./день (беспл.)',
     models: ['mistral-small-latest', 'mistral-large-latest', 'pixtral-12b-2409'],
+    modelInfo: {
+      'mistral-small-latest': { short: 'Быстрая (~0.8с)', role: 'Тесты / баланс', speed: '~0.8с', limitHint: '~500 вопр./день', desc: 'Хороший русский, бесплатно' },
+      'mistral-large-latest': { short: 'Для выступления (~1.4с)', role: 'Выступление', speed: '~1.4с', limitHint: '~500 вопр./день', desc: 'Глубокие ответы на русском' },
+      'pixtral-12b-2409': { short: 'Скрины F9 (~1.0с)', role: 'Скрины F9', speed: '~1.0с', limitHint: '~500 вопр./день', desc: 'Понимает изображения' }
+    },
     keyUrl: 'https://console.mistral.ai/api-keys',
     keyHint: 'Ключ Mistral...',
     setupSteps: [
@@ -101,7 +137,13 @@ const HUD_PROVIDERS = {
     baseUrl: 'https://api.proxyapi.ru/openai/v1/chat/completions',
     defaultModel: 'gpt-4o-mini',
     visionModel: 'gpt-4o-mini',
-    models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini'],
+    defaultLimitHint: 'По балансу в ₽ (без VPN)',
+    models: ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4o'],
+    modelInfo: {
+      'gpt-4o-mini': { short: 'Дешёвая (~0.9с)', role: 'Тесты / F9', speed: '~0.9с', limitHint: '~3-5 ₽ / 100 вопр.', desc: 'Оптимум цена/качество' },
+      'gpt-4.1-mini': { short: 'Для выступления (~0.9с)', role: 'Выступление', speed: '~0.9с', limitHint: '~10 ₽ / 100 вопр.', desc: 'Новее и точнее 4o-mini' },
+      'gpt-4o': { short: 'Топ-качество (~1.5с)', role: 'Сложные темы', speed: '~1.5с', limitHint: '~40 ₽ / 100 вопр.', desc: 'Максимум точности и F9' }
+    },
     keyUrl: 'https://proxyapi.ru',
     keyHint: 'sk-...',
     setupSteps: [
@@ -117,12 +159,19 @@ const HUD_PROVIDERS = {
     baseUrl: 'https://api.vsegpt.ru/v1/chat/completions',
     defaultModel: 'openai/gpt-4o-mini',
     visionModel: 'openai/gpt-4o-mini',
+    defaultLimitHint: 'По балансу в ₽ (без VPN)',
     models: [
       'openai/gpt-4o-mini',
       'google/gemini-2.5-flash',
       'anthropic/claude-3.7-sonnet',
       'deepseek/deepseek-chat'
     ],
+    modelInfo: {
+      'openai/gpt-4o-mini': { short: 'Дешёвая (~0.9с)', role: 'Тесты / F9', speed: '~0.9с', limitHint: '~5 ₽ / 100 вопр.', desc: 'Быстрая и недорогая' },
+      'google/gemini-2.5-flash': { short: 'Баланс (~1.0с)', role: 'Выступление', speed: '~1.0с', limitHint: '~6 ₽ / 100 вопр.', desc: 'Быстрая, видит экран' },
+      'anthropic/claude-3.7-sonnet': { short: 'Топ-качество (~1.8с)', role: 'Сложные темы', speed: '~1.8с', limitHint: 'По балансу', desc: 'Очень сильные ответы' },
+      'deepseek/deepseek-chat': { short: 'Русский / код (~1.3с)', role: 'Русский / код', speed: '~1.3с', limitHint: '~4 ₽ / 100 вопр.', desc: 'Отлична для кода и теории' }
+    },
     keyUrl: 'https://vsegpt.ru',
     keyHint: 'sk-or-vv-...',
     setupSteps: [
@@ -138,7 +187,13 @@ const HUD_PROVIDERS = {
     baseUrl: 'https://api.openai.com/v1/chat/completions',
     defaultModel: 'gpt-4o-mini',
     visionModel: 'gpt-4o-mini',
-    models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini'],
+    defaultLimitHint: 'По балансу API (отдельно от Plus)',
+    models: ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4o'],
+    modelInfo: {
+      'gpt-4o-mini': { short: 'Дешёвая (~0.8с)', role: 'Тесты / F9', speed: '~0.8с', limitHint: 'По балансу (~$0.15/1M)', desc: 'Быстрая и экономичная' },
+      'gpt-4.1-mini': { short: 'Для выступления (~0.9с)', role: 'Выступление', speed: '~0.9с', limitHint: 'По балансу (~$0.40/1M)', desc: 'Точная и быстрая' },
+      'gpt-4o': { short: 'Топ-качество (~1.4с)', role: 'Сложные темы', speed: '~1.4с', limitHint: 'По балансу (~$2.50/1M)', desc: 'Максимум качества' }
+    },
     keyUrl: 'https://platform.openai.com/api-keys',
     keyHint: 'sk-...',
     setupSteps: [
@@ -153,7 +208,12 @@ const HUD_PROVIDERS = {
     label: 'DeepSeek API',
     baseUrl: 'https://api.deepseek.com/chat/completions',
     defaultModel: 'deepseek-chat',
+    defaultLimitHint: 'По балансу (дёшево)',
     models: ['deepseek-chat', 'deepseek-reasoner'],
+    modelInfo: {
+      'deepseek-chat': { short: 'Для выступления (~1.2с)', role: 'Выступление', speed: '~1.2с', limitHint: 'По балансу (~$0.27/1M)', desc: 'Отлично знает русский и код' },
+      'deepseek-reasoner': { short: 'Думающая (~3-5с)', role: 'Сложные задачи', speed: '~3-5с', limitHint: 'По балансу', desc: 'Для трудных задач, медленнее' }
+    },
     keyUrl: 'https://platform.deepseek.com/api_keys',
     keyHint: 'sk-...',
     setupSteps: [
@@ -168,7 +228,13 @@ const HUD_PROVIDERS = {
     label: 'Ollama (Локально на ПК, без интернета и ключей)',
     baseUrl: 'http://127.0.0.1:11434/v1/chat/completions',
     defaultModel: 'qwen2.5:7b',
+    defaultLimitHint: 'Безлимит (на твоём ПК)',
     models: ['qwen2.5:7b', 'llama3.1:8b', 'gemma2:9b'],
+    modelInfo: {
+      'qwen2.5:7b': { short: 'Русский и код (оффлайн)', role: 'Выступление', speed: 'От ПК', limitHint: 'Безлимит (локально)', desc: 'Лучший локальный русский' },
+      'llama3.1:8b': { short: 'Универсал (оффлайн)', role: 'Баланс', speed: 'От ПК', limitHint: 'Безлимит (локально)', desc: 'Быстрая оффлайн-модель' },
+      'gemma2:9b': { short: 'Теория (оффлайн)', role: 'Теория', speed: 'От ПК', limitHint: 'Безлимит (локально)', desc: 'Хорошо объясняет понятия' }
+    },
     keyUrl: 'https://ollama.com',
     keyHint: 'Ключ не нужен',
     setupSteps: [
@@ -184,7 +250,9 @@ const HUD_PROVIDERS = {
     label: 'Свой OpenAI-совместимый API (любой URL)',
     baseUrl: '',
     defaultModel: 'gpt-4o-mini',
+    defaultLimitHint: 'Лимиты твоего сервера',
     models: [],
+    modelInfo: {},
     keyUrl: '',
     keyHint: 'API ключ (если требуется)',
     setupSteps: [
@@ -198,6 +266,37 @@ const HUD_PROVIDERS = {
 
 function getProviderMeta(providerId) {
   return HUD_PROVIDERS[providerId] || HUD_PROVIDERS.groq;
+}
+
+function getModelInfo(providerId, modelId) {
+  const meta = getProviderMeta(providerId);
+  const id = String(modelId || '').trim();
+  const exact = meta.modelInfo && meta.modelInfo[id];
+  if (exact) return exact;
+
+  const lower = id.toLowerCase();
+  const limitHint = meta.defaultLimitHint || 'По тарифу провайдера';
+  if (/vision|scout|maverick|pixtral/.test(lower)) {
+    return { short: 'Скрины F9', role: 'Скрины F9', speed: '~0.8с', limitHint, desc: 'Поддерживает изображения' };
+  }
+  if (/instant|mini|flash-lite|nano|(?:^|[-_:.])(?:3b|7b|8b|9b)\b/.test(lower)) {
+    return { short: 'Для тестов (~0.4с)', role: 'Тесты / быстро', speed: '~0.4с', limitHint, desc: 'Быстрый ответ' };
+  }
+  if (/(?:^|[-_:.])(?:27b|32b)\b/.test(lower)) {
+    return { short: 'Русский и код (~0.6с)', role: 'Выступление / код', speed: '~0.6с', limitHint, desc: 'Сильная и быстрая модель' };
+  }
+  if (/(?:^|[-_:.])(?:70b|120b)\b|\bpro\b|large|sonnet|4o\b|reasoner/.test(lower)) {
+    return { short: 'Умная (~0.9с)', role: 'Выступление', speed: '~0.9с', limitHint, desc: 'Высокое качество' };
+  }
+  return { short: '', role: 'Универсал', speed: '~0.7с', limitHint, desc: '' };
+}
+
+function formatModelOptionLabel(providerId, modelId) {
+  const id = String(modelId || '').trim();
+  if (!id) return '';
+  const cleanName = id.replace(/^[^/]+\//, '');
+  const info = getModelInfo(providerId, id);
+  return info.short ? `${cleanName} - ${info.short}` : cleanName;
 }
 
 function resolveApiKey(config, providerId) {
@@ -430,18 +529,37 @@ async function fetchAvailableModels(config, providerId) {
   return filtered.length ? filtered.slice(0, 60) : (meta.models || []);
 }
 
+function isRetryableModelError(err) {
+  if (!err) return false;
+  const st = Number(err.status) || 0;
+  const msg = String(err.message || '');
+  return (
+    st === 404 ||
+    st === 429 ||
+    st === 503 ||
+    /model_not_found|does not exist|rate_limit|rate limit|quota|too many requests|overloaded|capacity/i.test(msg)
+  );
+}
+
+function isRateLimitError(err) {
+  if (!err) return false;
+  const st = Number(err.status) || 0;
+  const msg = String(err.message || '');
+  return st === 429 || /rate_limit|rate limit|quota|too many requests/i.test(msg);
+}
+
 async function askWithText({ text, config, history = [], relevantContext = '', onChunk }) {
   const start = Date.now();
-  const providerId = config.hudProvider || 'groq';
-  const meta = getProviderMeta(providerId);
-  const apiKey = resolveApiKey(config, providerId);
+  let providerId = config.hudProvider || 'groq';
   let model = resolveModel(config, providerId, false);
   const systemText = buildSystemInstruction(config, relevantContext);
 
-  const runOnce = async (chosenModel) => {
-    if (meta.type === 'gemini') {
+  const runWith = async (pid, chosenModel) => {
+    const pMeta = getProviderMeta(pid);
+    const pKey = resolveApiKey(config, pid);
+    if (pMeta.type === 'gemini') {
       return streamGemini({
-        apiKey,
+        apiKey: pKey,
         model: chosenModel,
         systemText,
         history,
@@ -449,11 +567,11 @@ async function askWithText({ text, config, history = [], relevantContext = '', o
         onChunk: (_d, acc) => onChunk(acc)
       });
     }
-    const baseUrl = resolveBaseUrl(config, providerId);
+    const baseUrl = resolveBaseUrl(config, pid);
     return streamOpenAICompatible({
-      providerId,
+      providerId: pid,
       baseUrl,
-      apiKey,
+      apiKey: pKey,
       model: chosenModel,
       systemText,
       history,
@@ -464,23 +582,57 @@ async function askWithText({ text, config, history = [], relevantContext = '', o
 
   let out = { text: '', rateLimits: null };
   let autoSwitchedModel = '';
+  let autoSwitchedProvider = '';
+  let autoSwitchReason = '';
 
   try {
-    out = await runOnce(model);
+    out = await runWith(providerId, model);
   } catch (err) {
-    if (err.status === 404 || /model_not_found|does not exist/i.test(err.message || '')) {
-      const liveModels = await fetchAvailableModels(config, providerId).catch(() => []);
-      const replacement = liveModels.find((m) => m !== model);
-      if (replacement) {
-        model = replacement;
-        autoSwitchedModel = replacement;
-        out = await runOnce(model);
-      } else {
-        throw err;
+    if (!isRetryableModelError(err)) throw err;
+    const reason = isRateLimitError(err) ? 'rate-limit' : 'not-found';
+    let recovered = false;
+
+    // 1. Сначала пробуем до 3 запасных моделей у того же провайдера (у каждой модели Groq отдельный дневной лимит!)
+    const liveModels = await fetchAvailableModels(config, providerId).catch(() => []);
+    const metaModels = getProviderMeta(providerId).models || [];
+    const candidates = Array.from(new Set([...liveModels, ...metaModels])).filter((m) => m && m !== model);
+
+    for (const altModel of candidates.slice(0, 3)) {
+      try {
+        out = await runWith(providerId, altModel);
+        model = altModel;
+        autoSwitchedModel = altModel;
+        autoSwitchReason = reason;
+        recovered = true;
+        break;
+      } catch (altErr) {
+        if (!isRetryableModelError(altErr)) throw altErr;
       }
-    } else {
-      throw err;
     }
+
+    // 2. Если у провайдера кончились лимиты на всех моделях - автоматически пробуем другой настроенный провайдер с ключом
+    if (!recovered) {
+      const backupProviders = ['groq', 'gemini', 'cerebras', 'openrouter', 'mistral', 'proxyapi', 'vsegpt', 'openai', 'deepseek']
+        .filter((pid) => pid !== providerId && Boolean(resolveApiKey(config, pid)));
+
+      for (const bPid of backupProviders) {
+        const bModel = resolveModel(config, bPid, false);
+        try {
+          out = await runWith(bPid, bModel);
+          providerId = bPid;
+          model = bModel;
+          autoSwitchedProvider = bPid;
+          autoSwitchedModel = bModel;
+          autoSwitchReason = reason;
+          recovered = true;
+          break;
+        } catch {
+          // Пробуем следующий запасной провайдер
+        }
+      }
+    }
+
+    if (!recovered) throw err;
   }
 
   return {
@@ -490,6 +642,8 @@ async function askWithText({ text, config, history = [], relevantContext = '', o
     model,
     provider: providerId,
     autoSwitchedModel,
+    autoSwitchedProvider,
+    autoSwitchReason,
     latencyMs: Date.now() - start
   };
 }
@@ -568,7 +722,11 @@ async function testHudConnection(config) {
 module.exports = {
   HUD_PROVIDERS,
   getProviderMeta,
+  getModelInfo,
+  formatModelOptionLabel,
   extractRateLimitHeaders,
+  isRetryableModelError,
+  isRateLimitError,
   fetchAvailableModels,
   askWithText,
   askWithScreenshot,

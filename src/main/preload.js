@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('ghostAPI', {
   getConfig: () => ipcRenderer.invoke('config:get'),
   saveConfig: (partial) => ipcRenderer.invoke('config:save', partial),
   getHotkeyPresets: () => ipcRenderer.invoke('hotkeys:presets'),
+  suspendHotkeys: (paused) => ipcRenderer.invoke('hotkeys:suspend', paused),
 
   // Окно, раскладка и защита от захвата
   setStealth: (enabled) => ipcRenderer.invoke('window:set-stealth', enabled),

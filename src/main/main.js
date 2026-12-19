@@ -18,7 +18,7 @@ const {
   webContents
 } = require('electron');
 
-const { loadConfig, saveConfig, HOTKEY_PRESETS } = require('./configStore');
+const { loadConfig, saveConfig, HOTKEY_PRESETS, resolveActiveHotkeys } = require('./configStore');
 const { ProjectIndex } = require('./projectIndex');
 const { HUD_PROVIDERS, fetchAvailableModels, askWithText, askWithScreenshot, testHudConnection } = require('./aiService');
 const { WhisperManager } = require('./whisperManager');
@@ -774,7 +774,7 @@ function applyWindowLayout(mode) {
 function registerGlobalShortcuts() {
   globalShortcut.unregisterAll();
 
-  const preset = HOTKEY_PRESETS[(config && config.hotkeyPreset) || 'f-keys'] || HOTKEY_PRESETS['f-keys'];
+  const preset = resolveActiveHotkeys(config);
   let recordKeyOk = false;
 
   const reg = (accel, fn) => {
@@ -829,6 +829,14 @@ function registerGlobalShortcuts() {
 function setupIPC() {
   ipcMain.handle('config:get', () => config);
   ipcMain.handle('hotkeys:presets', () => HOTKEY_PRESETS);
+  ipcMain.handle('hotkeys:suspend', (_e, paused) => {
+    if (paused) {
+      globalShortcut.unregisterAll();
+    } else {
+      registerGlobalShortcuts();
+    }
+    return true;
+  });
 
   ipcMain.handle('config:save', (_e, partial) => {
     const prevPreset = config.hotkeyPreset;
@@ -839,7 +847,7 @@ function setupIPC() {
     if (typeof partial.opacity === 'number' && mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.setOpacity(Math.max(0.3, Math.min(1.0, partial.opacity)));
     }
-    if (partial.hotkeyPreset && partial.hotkeyPreset !== prevPreset) {
+    if (partial.hotkeyPreset !== undefined || partial.customHotkeys !== undefined) {
       const reg = registerGlobalShortcuts();
       return { ...config, _hotkeyRegistered: reg.recordKeyOk };
     }
@@ -905,9 +913,11 @@ function setupIPC() {
 
   ipcMain.handle('whisper:state', () => whisperManager.getState());
 
+  const CLOUD_STT_IDS = new Set(['groq-whisper', 'groq-whisper-v3', 'openai-whisper', 'deepgram-live']);
+
   ipcMain.handle('whisper:select-model', async (_e, modelId) => {
     config = saveConfig({ whisperModel: modelId });
-    if (modelId === 'groq-whisper' || modelId === 'openai-whisper' || modelId === 'deepgram-live') {
+    if (CLOUD_STT_IDS.has(modelId)) {
       await whisperManager.stop();
       return { status: 'ready', modelFile: modelId, models: whisperManager.listModels() };
     }
@@ -968,7 +978,8 @@ function setupIPC() {
       sttMs: stt.latencyMs,
       cleanMs: cleaned.cleanMs,
       cleanedBy: cleaned.cleanedBy,
-      modelId: stt.modelId
+      modelId: stt.modelId,
+      fallbackUsed: stt.fallbackUsed || ''
     };
   });
 
@@ -1110,8 +1121,11 @@ function setupIPC() {
         }
       }
     });
-    if (res.autoSwitchedModel) {
-      config = saveConfig({ hudModels: { [res.provider]: res.autoSwitchedModel } });
+    if (res.autoSwitchedModel || res.autoSwitchedProvider) {
+      const patch = {};
+      if (res.autoSwitchedProvider) patch.hudProvider = res.autoSwitchedProvider;
+      if (res.autoSwitchedModel) patch.hudModels = { [res.provider]: res.autoSwitchedModel };
+      config = saveConfig(patch);
     }
     updateRateLimits('hud', {
       provider: res.provider,
@@ -1234,7 +1248,8 @@ app.whenReady().then(() => {
   registerGlobalShortcuts();
 
   // Прогреваем выбранную модель Whisper сразу в фоне, чтобы первый вопрос ответил мгновенно!
-  if (config.whisperModel !== 'groq-whisper' && config.whisperModel !== 'openai-whisper' && config.whisperModel !== 'deepgram-live') {
+  const cloudStt = new Set(['groq-whisper', 'groq-whisper-v3', 'openai-whisper', 'deepgram-live']);
+  if (!cloudStt.has(config.whisperModel)) {
     whisperManager.ensureStarted(config.whisperModel).catch((err) => {
       console.error('[Whisper startup]', err.message);
     });

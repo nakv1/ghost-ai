@@ -1,6 +1,6 @@
 {
   "name": "ghost-ai",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "Ghost AI - невидимый для проектора и трансляций суфлёр для выступлений и звонков",
   "main": "src/main/main.js",
   "author": "nakv1",
@@ -12,6 +12,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
+    "test": "node tests/run_tests.js",
     "build": "electron-builder --win",
     "build:portable": "electron-builder --win portable",
     "build:nsis": "electron-builder --win nsis"

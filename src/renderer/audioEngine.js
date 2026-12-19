@@ -69,7 +69,7 @@ function normalizeSoftVoice(samples, enabled = true) {
     const a = Math.abs(samples[i]);
     if (a > peak) peak = a;
   }
-  // Громкий голос (> 0.35) не трогаем вообще; тихий голос и шёпот (0.005..0.35) мягко поднимаем до 0.65 (макс x5.5) без искажений!
+  // Громкий голос (> 0.35) не трогаем вообще; тихий голос (0.005..0.35) мягко поднимаем до 0.65 (макс x5.5) без усиления шума толпы
   if (peak < 0.005 || peak >= 0.35) return samples;
   const gain = Math.min(5.5, 0.65 / peak);
   const out = new Float32Array(samples.length);
@@ -206,11 +206,15 @@ class GhostAudioEngine {
   async acquireStreams() {
     const streams = [];
     if (this.sourceMode === 'mic' || this.sourceMode === 'both') {
+      // В режиме Клавиша (ручной старт/стоп по F8) используем нативный голосовой тракт Chromium (как микрофон в ChatGPT: AGC + шумодав),
+      // чтобы уверенно ловить даже сверхтихий шёпот и ближний голос на фоне шума!
+      // В режиме Авто держим AGC выключенным (если не включён в ⚙), чтобы не подтягивать чужие голоса в паузах.
+      const useAutoGain = this.listenMode === 'hotkey' || Boolean(this.micAgc);
       try {
         const audioConstraints = {
           echoCancellation: true,
           noiseSuppression: true,
-          autoGainControl: Boolean(this.micAgc),
+          autoGainControl: useAutoGain,
           channelCount: 1
         };
         if (this.micDeviceId && this.micDeviceId !== 'default') {
@@ -223,7 +227,7 @@ class GhostAudioEngine {
         if (this.micDeviceId && this.micDeviceId !== 'default') {
           try {
             const fallbackMic = await navigator.mediaDevices.getUserMedia({
-              audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: Boolean(this.micAgc), channelCount: 1 },
+              audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: useAutoGain, channelCount: 1 },
               video: false
             });
             streams.push(fallbackMic);
@@ -506,10 +510,14 @@ class GhostAudioEngine {
     if (!deliver || !chunks.length) return false;
 
     const samples = this.concatChunks(chunks);
-    // Для ручной записи по клавише ставим мягкий порог 0.0012, чтобы шёпот никогда не обрезался как тишина
-    const trimmed = trimSilenceBothEnds(samples, this.targetRate, 0.0012);
-    if (trimmed.length < this.targetRate * 0.3) return false;
+    // В ручном режиме Клавиша НЕ выкидываем сверхтихий шёпот: мягкая подрезка краёв 0.0005, а если запись короче - шлём как есть!
+    let trimmed = trimSilenceBothEnds(samples, this.targetRate, 0.0005);
+    if (trimmed.length < this.targetRate * 0.3) {
+      if (samples.length < this.targetRate * 0.35) return false;
+      trimmed = samples;
+    }
 
+    // При нативном Chromium AGC сохраняем чистое соотношение сигнал/шум (как в ChatGPT), усиливая лишь совсем тихие куски
     const prepared = normalizeSoftVoice(trimmed, this.whisperBoost);
     const wav = encodeWav16kMono(prepared, this.targetRate);
     this.onAudioReady({
@@ -611,8 +619,7 @@ class GhostAudioEngine {
     }
 
     const baseGate = Math.max(0.008, this.noiseGateRms);
-    // В тихой комнате (фон ~0.002) порог равен baseGate (0.015 - ловит шёпот).
-    // В шумной аудитории (гул толпы ~0.010-0.012) порог сам поднимается выше гула (~0.024-0.028), оставаясь сильно ниже голоса!
+    // Чистая проверенная формула v1.1.2: в тихой комнате держит baseGate (1.5%), в шумной аудитории сам поднимается выше гула толпы
     const startThresh = Math.max(baseGate, this.noiseFloorRms * 1.95 + 0.005);
     const continueThresh = Math.max(baseGate * 0.65, this.noiseFloorRms * 1.38 + 0.0025);
     this.activeStartThresh = startThresh;

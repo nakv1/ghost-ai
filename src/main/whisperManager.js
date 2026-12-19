@@ -322,13 +322,13 @@ class WhisperManager {
     const start = Date.now();
     const vocabPrompt = String(customVocabulary || '').trim().slice(0, 350);
 
-    if (modelFile === 'groq-whisper' || modelFile === 'openai-whisper') {
-      const isGroq = modelFile === 'groq-whisper';
+    if (modelFile === 'groq-whisper' || modelFile === 'groq-whisper-v3' || modelFile === 'openai-whisper') {
+      const isGroq = modelFile === 'groq-whisper' || modelFile === 'groq-whisper-v3';
       const key = (isGroq ? groqApiKey : openaiApiKey || '').trim();
       if (!key) {
         throw new Error(
           isGroq
-            ? 'Для Groq Whisper (0.3с) вставь бесплатный Groq ключ в Настройках (⚙).'
+            ? 'Для Groq Whisper вставь бесплатный Groq ключ в Настройках (⚙).'
             : 'Для OpenAI Whisper вставь OpenAI API ключ в Настройках (⚙).'
         );
       }
@@ -337,40 +337,76 @@ class WhisperManager {
         ? 'https://api.groq.com/openai/v1/audio/transcriptions'
         : 'https://api.openai.com/v1/audio/transcriptions';
 
-      const form = new FormData();
-      form.append('file', new Blob([wavBuffer], { type: 'audio/wav' }), 'audio.wav');
-      form.append('model', isGroq ? 'whisper-large-v3-turbo' : 'whisper-1');
-      // Не ставим жёсткое language='ru' для облачного Whisper v3 Turbo, чтобы латинские аббревиатуры (SHA-256, AES, HTTP) не превращались в кириллицу (СХ-256)
-      const hint = vocabPrompt
-        ? `Русская речь с техническими терминами: ${vocabPrompt}`
-        : 'Русская речь с возможными английскими терминами и аббревиатурами (например, API, HTTP, SHA-256, JSON, SQL).';
-      form.append('prompt', hint);
+      const callCloudStt = async (targetModelId) => {
+        const form = new FormData();
+        form.append('file', new Blob([wavBuffer], { type: 'audio/wav' }), 'audio.wav');
+        const cloudModel =
+          targetModelId === 'groq-whisper-v3'
+            ? 'whisper-large-v3'
+            : isGroq
+              ? 'whisper-large-v3-turbo'
+              : 'whisper-1';
+        form.append('model', cloudModel);
+        form.append('temperature', '0');
+        // Не ставим жёсткое language='ru' для облачного Whisper v3, чтобы латинские аббревиатуры (SHA-256, AES, HTTP) не превращались в кириллицу (СХ-256)
+        const hint = vocabPrompt
+          ? `Русская речь с техническими терминами: ${vocabPrompt}`
+          : 'Русская речь с возможными английскими терминами и аббревиатурами (например, API, HTTP, SHA-256, JSON, SQL).';
+        form.append('prompt', hint);
 
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${key}` },
-        body: form
-      });
-      if (!res.ok) {
-        const err = await res.text().catch(() => '');
-        throw new Error(`Cloud STT (${res.status}): ${err.slice(0, 160)}`);
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${key}` },
+          body: form
+        });
+        if (!res.ok) {
+          const err = await res.text().catch(() => '');
+          const e = new Error(`Cloud STT (${res.status}): ${err.slice(0, 160)}`);
+          e.status = res.status;
+          throw e;
+        }
+        const data = await res.json();
+        const pick = (n) => res.headers.get(n) || '';
+        const rl = {
+          remainingRequests: pick('x-ratelimit-remaining-requests'),
+          limitRequests: pick('x-ratelimit-limit-requests'),
+          resetRequests: pick('x-ratelimit-reset-requests'),
+          remainingAudioSec: pick('x-ratelimit-remaining-audio-seconds'),
+          limitAudioSec: pick('x-ratelimit-limit-audio-seconds')
+        };
+        const hasRl = Object.values(rl).some((v) => v !== '');
+        return {
+          text: cleanWhisperText(data.text || ''),
+          latencyMs: Date.now() - start,
+          modelId: targetModelId,
+          rateLimits: hasRl ? rl : null
+        };
+      };
+
+      try {
+        return await callCloudStt(modelFile);
+      } catch (err) {
+        // При 429 (кончился лимит Groq Whisper) сначала пробуем вторую модель Groq (у v3 и v3-turbo раздельные квоты), а потом оффлайн Whisper Base!
+        if (isGroq && (err.status === 429 || /rate_limit|429/i.test(err.message || ''))) {
+          const altId = modelFile === 'groq-whisper' ? 'groq-whisper-v3' : 'groq-whisper';
+          try {
+            const altRes = await callCloudStt(altId);
+            return { ...altRes, fallbackUsed: altId };
+          } catch {
+            // Оба облачных Groq на лимите -> бесшовно переходим на встроенный оффлайн Whisper Base!
+            if (this.listModels().length) {
+              const localRes = await this.transcribeWav(wavBuffer, {
+                modelFile: 'ggml-base-q5_1.bin',
+                groqApiKey,
+                openaiApiKey,
+                customVocabulary
+              });
+              return { ...localRes, fallbackUsed: localRes.modelId };
+            }
+          }
+        }
+        throw err;
       }
-      const data = await res.json();
-      const pick = (n) => res.headers.get(n) || '';
-      const rl = {
-        remainingRequests: pick('x-ratelimit-remaining-requests'),
-        limitRequests: pick('x-ratelimit-limit-requests'),
-        resetRequests: pick('x-ratelimit-reset-requests'),
-        remainingAudioSec: pick('x-ratelimit-remaining-audio-seconds'),
-        limitAudioSec: pick('x-ratelimit-limit-audio-seconds')
-      };
-      const hasRl = Object.values(rl).some((v) => v !== '');
-      return {
-        text: cleanWhisperText(data.text || ''),
-        latencyMs: Date.now() - start,
-        modelId: modelFile,
-        rateLimits: hasRl ? rl : null
-      };
     }
 
     const chosen = await this.ensureStarted(modelFile);
