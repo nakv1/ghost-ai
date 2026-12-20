@@ -87,6 +87,12 @@
           <button type="button" id="btn-hud-ctx-clear" class="hud-ctx-clear" data-tip="Открепить материалы полностью">✕ Убрать</button>
         </div>
         <div id="hud-body" class="hud-body"></div>
+        <div id="hud-followup-bar" class="hud-followup-bar">
+          <span class="hud-followup-lbl">Уточнить ответ:</span>
+          <button type="button" class="chip-btn hud-followup-btn" data-followup="simpler" data-tip="Объяснить последний ответ максимально простыми словами">Проще</button>
+          <button type="button" class="chip-btn hud-followup-btn" data-followup="deeper" data-tip="Раскрыть детали, механизмы и нюансы последнего ответа">Подробнее</button>
+          <button type="button" class="chip-btn hud-followup-btn" data-followup="example" data-tip="Привести короткий понятный пример из практики">Пример</button>
+        </div>
       </section>
     </main>
 
@@ -223,6 +229,17 @@
               </label>
               <input id="inp-deepgram-key" type="password" placeholder="Ключ Deepgram..." />
             </div>
+            <details class="model-guide-details">
+              <summary>Как получить бесплатные ключи Groq и Deepgram ($200) за 1 минуту</summary>
+              <div class="model-guide-body">
+                <div class="model-guide-note">
+                  <strong>Groq (быстрый голос 0.3с + Groq v3 Full в шуме):</strong> нажми <code>console.groq.com ↗</code> -> войди через Google -> API Keys -> Create API Key -> вставь ключ (<code>gsk_...</code>) в поле выше.
+                </div>
+                <div class="model-guide-note">
+                  <strong>Deepgram (поток слов в реальном времени, $200 бесплатно):</strong> нажми <code>console.deepgram.com ↗</code> -> войди через Google/GitHub -> API Keys -> Create a New API Key -> вставь ключ выше -> внизу окна выбери движок <strong>Deepgram Live</strong>.
+                </div>
+              </div>
+            </details>
             <div class="field">
               <label><span>Словарь терминов текущей темы (опционально)</span></label>
               <input id="inp-custom-vocab" type="text" placeholder="Например: названия библиотек, термины, фамилии..." />
@@ -302,6 +319,10 @@
               <button type="button" id="btn-test-hud" class="btn-neutral">Проверить подключение</button>
               <span id="hud-test-result" style="font-size:11.5px; color:var(--text-muted);"></span>
             </div>
+            <label class="check-row">
+              <input id="chk-hud-auto-failover" type="checkbox" checked />
+              <span>Автопереключение на запасную модель при лимитах (выключи во время тестов, чтобы модель не менялась сама)</span>
+            </label>
           </div>
 
           <div class="sec-card">

@@ -1100,12 +1100,21 @@ function setupIPC() {
     return res;
   });
 
-  ipcMain.handle('ai:ask-text', async (_e, { requestId, text, history }) => {
-    const recentHistory = Array.isArray(history) ? history.slice(-10) : [];
-    const searchQuery =
-      text.length < 70 && recentHistory.length
-        ? `${recentHistory.slice(-2).map((h) => h.question || '').join(' ')} ${text}`.trim()
-        : text;
+  ipcMain.handle('ai:ask-text', async (_e, { requestId, text, history, contextQuery }) => {
+    const recentHistory = Array.isArray(history) ? history.slice(-6) : [];
+    let searchQuery = '';
+    if (contextQuery) {
+      searchQuery = String(contextQuery).trim();
+    } else {
+      const t = String(text || '').trim();
+      const isShortFollowup =
+        t.length < 42 &&
+        recentHistory.length > 0 &&
+        /^(?:а\s+|и\s+|но\s+|то\s+есть|почему|зачем|как\s+это|как\s+оно|как\s+он|в\s+нём|там\b|подробнее|проще|пример)/i.test(t);
+      searchQuery = isShortFollowup
+        ? `${recentHistory.slice(-1).map((h) => h.question || '').join(' ')} ${t}`.trim()
+        : t;
+    }
     const relevantContext =
       projectIndex && config.contextEnabled !== false
         ? projectIndex.searchRelevant(searchQuery, 6500)
@@ -1121,7 +1130,8 @@ function setupIPC() {
         }
       }
     });
-    if (res.autoSwitchedModel || res.autoSwitchedProvider) {
+    // При 404 (модель недоступна на ключе) запоминаем рабочую замену; при временном лимите 429 НЕ затираем выбор пользователя навсегда!
+    if ((res.autoSwitchedModel || res.autoSwitchedProvider) && res.autoSwitchReason === 'not-found') {
       const patch = {};
       if (res.autoSwitchedProvider) patch.hudProvider = res.autoSwitchedProvider;
       if (res.autoSwitchedModel) patch.hudModels = { [res.provider]: res.autoSwitchedModel };

@@ -139,12 +139,87 @@ function splitTextIntoChunks(source, text, chunkSize = 1150, overlap = 120) {
   return out;
 }
 
+const STOP_WORDS = new Set([
+  'что', 'как', 'это', 'где', 'для', 'или', 'про', 'при', 'над', 'под', 'без', 'между',
+  'какой', 'какая', 'какое', 'какие', 'почему', 'зачем', 'когда', 'сколько', 'откуда',
+  'можно', 'нужно', 'надо', 'есть', 'было', 'будет', 'если', 'тоже', 'только', 'очень',
+  'расскажи', 'объясни', 'скажи', 'покажи', 'подробнее', 'проще', 'кратко', 'пример',
+  'приведи', 'пожалуйста', 'вообще', 'чем', 'отличается', 'разница', 'такое', 'значит',
+  'the', 'and', 'for', 'with', 'from', 'that', 'this', 'what', 'how', 'why', 'are', 'was'
+]);
+
+const PROJECT_META_RX = /(проект|репозитор|в\s+код|тво[еёй]\w*\s+код|файл|модул|слайд|презентац|реализ|архитектур|структур|у\s+тебя|у\s+нас|сделан|написан|скрипт|тестирован|бенчмарк|запуска|демо|документац)/i;
+
 function tokenize(str) {
   return String(str || '')
     .toLowerCase()
     .replace(/[^\p{L}\p{N}_-]+/gu, ' ')
     .split(/\s+/)
-    .filter((w) => w.length >= 2);
+    .filter((w) => w.length >= 2 && !STOP_WORDS.has(w));
+}
+
+function getScanBucket(relPath) {
+  const lower = String(relPath || '').toLowerCase().replace(/\\/g, '/');
+  if (/(^|\/)(readme[^/]*|docs?\/)|\.(pptx|docx|pdf)$/i.test(lower)) return 0;
+  if (/(^|\/)(tests?|__tests__|specs?|scripts?|benchmarks?|examples?)\//i.test(lower)) return 2;
+  return 1;
+}
+
+function buildCompactStructureMap(filesList, label, maxLen = 640) {
+  if (!Array.isArray(filesList) || !filesList.length) return '';
+  if (filesList.length <= 24) {
+    return `Структура материалов (${label}, ${filesList.length} ф.): ${filesList.join(', ')}`;
+  }
+
+  const rootFiles = [];
+  const dirGroups = new Map();
+
+  for (const raw of filesList) {
+    const p = String(raw || '').replace(/\\/g, '/');
+    const parts = p.split('/');
+    if (parts.length === 1) {
+      rootFiles.push(p);
+      continue;
+    }
+    // Группируем по папке глубиной до 3 уровней (всегда без имени самого файла)
+    const dirDepth = Math.min(parts.length - 1, 3);
+    const dirKey = parts.slice(0, dirDepth).join('/');
+    const fileName = parts[parts.length - 1];
+    if (!dirGroups.has(dirKey)) dirGroups.set(dirKey, []);
+    dirGroups.get(dirKey).push(fileName);
+  }
+
+  const sortedDirs = Array.from(dirGroups.entries()).sort((a, b) => {
+    const ba = getScanBucket(a[0] + '/x');
+    const bb = getScanBucket(b[0] + '/x');
+    return ba - bb || b[1].length - a[1].length || a[0].localeCompare(b[0]);
+  });
+
+  const segments = [];
+  if (rootFiles.length) {
+    const shownRoot = rootFiles.slice(0, 8).join(', ');
+    const moreRoot = rootFiles.length > 8 ? ` +${rootFiles.length - 8}` : '';
+    segments.push(`корень: ${shownRoot}${moreRoot}`);
+  }
+
+  let totalLen = `Карта проекта (${label}, ${filesList.length} ф.): `.length + (segments[0] ? segments[0].length : 0);
+  for (const [dir, names] of sortedDirs) {
+    const cleanNames = names.filter((n) => n !== '__init__.py' && n !== '__main__.py');
+    const sample = (cleanNames.length ? cleanNames : names).slice(0, 4).join(', ');
+    const more = names.length > 4 ? ', ...' : '';
+    const part = `${dir}/ (${names.length} ф.: ${sample}${more})`;
+    if (totalLen + part.length + 3 > maxLen) {
+      const compactPart = `${dir}/ (${names.length} ф.)`;
+      if (totalLen + compactPart.length + 3 > maxLen) break;
+      segments.push(compactPart);
+      totalLen += compactPart.length + 3;
+    } else {
+      segments.push(part);
+      totalLen += part.length + 3;
+    }
+  }
+
+  return `Карта проекта (${label}, ${filesList.length} ф.): ${segments.join(' | ')}`;
 }
 
 async function parseSingleFile(filePath, relLabel) {
@@ -174,10 +249,11 @@ async function parseSingleFile(filePath, relLabel) {
   return { chunks: [], slideCount: 0 };
 }
 
-function walkDirectory(rootDir, maxFiles = 180) {
-  const results = [];
+function walkDirectory(rootDir, maxFiles = 500) {
+  const candidates = [];
+  const MAX_COLLECT = 2000;
   function visit(dir, depth) {
-    if (results.length >= maxFiles || depth > 7) return;
+    if (candidates.length >= MAX_COLLECT || depth > 9) return;
     let entries;
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -185,15 +261,10 @@ function walkDirectory(rootDir, maxFiles = 180) {
       return;
     }
 
-    // Сначала README и презентации, потом остальной код
-    entries.sort((a, b) => {
-      const aPrio = /readme|\.pptx|\.pdf|\.docx/i.test(a.name) ? 0 : 1;
-      const bPrio = /readme|\.pptx|\.pdf|\.docx/i.test(b.name) ? 0 : 1;
-      return aPrio - bPrio || a.name.localeCompare(b.name);
-    });
+    entries.sort((a, b) => a.name.localeCompare(b.name));
 
     for (const ent of entries) {
-      if (results.length >= maxFiles) break;
+      if (candidates.length >= MAX_COLLECT) break;
       if (ent.name.startsWith('.') && ent.name !== '.env.example') continue;
       const full = path.join(dir, ent.name);
       if (ent.isDirectory()) {
@@ -202,13 +273,17 @@ function walkDirectory(rootDir, maxFiles = 180) {
         const ext = path.extname(ent.name).toLowerCase();
         if (ent.name.endsWith('.min.js') || ent.name.endsWith('.min.css') || ent.name.endsWith('.lock')) continue;
         if (DOC_EXTENSIONS.has(ext) || TEXT_EXTENSIONS.has(ext) || ent.name.toLowerCase().startsWith('readme')) {
-          results.push(full);
+          const rel = path.relative(rootDir, full).replace(/\\/g, '/');
+          candidates.push({ full, rel, bucket: getScanBucket(rel), depth });
         }
       }
     }
   }
   visit(rootDir, 0);
-  return results;
+
+  // Сначала документация и презентации, затем рабочий код (src), затем тесты и скрипты
+  candidates.sort((a, b) => a.bucket - b.bucket || a.depth - b.depth || a.rel.localeCompare(b.rel));
+  return candidates.slice(0, maxFiles).map((c) => c.full);
 }
 
 class ProjectIndex {
@@ -285,7 +360,7 @@ class ProjectIndex {
     const filesList = [];
     let slideCount = 0;
     let totalChars = 0;
-    const MAX_TOTAL_CHARS = 1200000;
+    const MAX_TOTAL_CHARS = 5 * 1024 * 1024; // 5 МБ чистого текста (на лимиты API не влияет - индекс локальный)
 
     for (const target of paths) {
       const stat = fs.statSync(target);
@@ -333,7 +408,7 @@ class ProjectIndex {
       slideCount,
       chunkCount: allChunks.length,
       totalChars,
-      filesList: filesList.slice(0, 60)
+      filesList: filesList.slice(0, 500)
     };
     this.save();
     return this.meta;
@@ -342,45 +417,88 @@ class ProjectIndex {
   searchRelevant(query, maxChars = 6500) {
     if (!this.chunks.length) return '';
 
-    // Если весь загруженный материал небольшой - отдаём целиком без обрезки!
+    const rawQuery = String(query || '').trim();
+    const isMetaQuestion = PROJECT_META_RX.test(rawQuery);
+    const asksTests = /(тест|бенчмарк|проверк|скрипт|vector|sts|pytest|unittest)/i.test(rawQuery);
+    const qTokens = Array.from(new Set(tokenize(rawQuery)));
+
+    const scored = this.chunks.map((chunk, idx) => {
+      const haystack = (chunk.source + ' ' + chunk.text).toLowerCase();
+      const srcLower = chunk.source.toLowerCase();
+      const chunkWords = new Set(haystack.replace(/[^\p{L}\p{N}_-]+/gu, ' ').split(/\s+/));
+      const srcWords = new Set(srcLower.replace(/[^\p{L}\p{N}_-]+/gu, ' ').split(/\s+/));
+      let score = 0;
+      let matchedTokens = 0;
+
+      for (const tok of qTokens) {
+        if (tok.length < 2) continue;
+        // Для коротких слов (<= 4 символа, например osi / tcp / aes / gcm) требуем точное слово, чтобы "osi" не совпало с "position"!
+        let hit = false;
+        let hitSrc = false;
+        if (tok.length <= 4) {
+          hit = chunkWords.has(tok);
+          hitSrc = srcWords.has(tok);
+        } else {
+          const stem = tok.slice(0, tok.length - 1);
+          hit = haystack.includes(stem);
+          hitSrc = srcLower.includes(stem);
+        }
+
+        if (hit) {
+          matchedTokens++;
+          const isTech = /[a-z0-9_-]{3,}/i.test(tok);
+          score += isTech ? 4 : (tok.length >= 4 ? 3 : 1.5);
+          if (hitSrc) score += 5;
+        }
+      }
+
+      if (score > 0 || isMetaQuestion) {
+        const bucket = getScanBucket(chunk.source);
+        if (/readme|слайд 1\b|слайд 2\b/i.test(chunk.source)) {
+          score += isMetaQuestion ? 3 : 0.8;
+        }
+        // Рабочий исходный код приоритетнее тестов/скриптов, если вопрос не про сами тесты
+        if (bucket === 1) score += 1.2;
+        if (bucket === 2 && !asksTests) score = Math.max(0.5, score - 1.5);
+      }
+
+      return { chunk, score, matchedTokens, idx };
+    });
+
+    scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
+    const best = scored[0];
+
+    // Общий вопрос не по проекту (нет значимых совпадений и нет слов про проект/код/слайды) - НЕ тратим токены впустую!
+    const minScore = qTokens.length >= 3 ? 4.5 : 1;
+    if (!isMetaQuestion && (!best || best.score < minScore)) {
+      return '';
+    }
+
     if (this.meta.totalChars <= maxChars) {
       return this.chunks.map((c) => `[${c.source}]\n${c.text}`).join('\n\n');
     }
 
-    const qTokens = Array.from(new Set(tokenize(query)));
-    const scored = this.chunks.map((chunk, idx) => {
-      const haystack = (chunk.source + ' ' + chunk.text).toLowerCase();
-      const srcLower = chunk.source.toLowerCase();
-      let score = 0;
-
-      for (const tok of qTokens) {
-        if (tok.length < 2) continue;
-        // Считаем вхождения (с лёгким префиксным совпадением для русских окончаний)
-        const stem = tok.length >= 5 ? tok.slice(0, tok.length - 1) : tok;
-        if (haystack.includes(stem)) {
-          score += tok.length >= 4 ? 3 : 1.5;
-          if (srcLower.includes(stem)) score += 4;
-        }
-      }
-
-      // Небольшой бонус для README/обзорных файлов
-      if (/readme|слайд 1\b|слайд 2\b/i.test(chunk.source)) {
-        score += 0.6;
-      }
-
-      return { chunk, score, idx };
-    });
-
-    scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
-
     const parts = [];
-    if (this.meta.filesList && this.meta.filesList.length) {
-      parts.push(`Структура загруженных материалов (${this.meta.label}): ${this.meta.filesList.slice(0, 35).join(', ')}`);
-    }
+    const structureLine = buildCompactStructureMap(this.meta.filesList, this.meta.label);
+    if (structureLine) parts.push(structureLine);
 
     let used = parts.join('\n').length;
-    const picked = scored.slice(0, 7);
-    for (const item of picked) {
+    const baseCandidates = scored.filter((item) => item.score > 0);
+    const sourcePool = baseCandidates.length ? baseCandidates : scored.slice(0, 6);
+
+    // Не более 2 фрагментов из одного и того же файла, чтобы в контекст попадали и код, и документация
+    const perFileCount = new Map();
+    const finalPick = [];
+    for (const item of sourcePool) {
+      const baseFile = String(item.chunk.source || '').replace(/\s*\[ч\.\d+\]$/, '');
+      const cnt = perFileCount.get(baseFile) || 0;
+      if (cnt >= 2) continue;
+      perFileCount.set(baseFile, cnt + 1);
+      finalPick.push(item);
+      if (finalPick.length >= 7) break;
+    }
+
+    for (const item of finalPick) {
       const block = `[${item.chunk.source}]\n${item.chunk.text}`;
       if (used + block.length > maxChars && parts.length > 1) break;
       parts.push(block);
@@ -393,5 +511,6 @@ class ProjectIndex {
 
 module.exports = {
   ProjectIndex,
-  parseSingleFile
+  parseSingleFile,
+  buildCompactStructureMap
 };

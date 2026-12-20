@@ -276,6 +276,9 @@ function getModelInfo(providerId, modelId) {
 
   const lower = id.toLowerCase();
   const limitHint = meta.defaultLimitHint || 'По тарифу провайдера';
+  if (/allam/.test(lower)) {
+    return { short: 'Арабский / англ.', role: 'Арабский / англ.', speed: '~0.4с', limitHint, desc: 'Спец. модель (слабая на русском)' };
+  }
   if (/vision|scout|maverick|pixtral/.test(lower)) {
     return { short: 'Скрины F9', role: 'Скрины F9', speed: '~0.8с', limitHint, desc: 'Поддерживает изображения' };
   }
@@ -354,6 +357,7 @@ function extractRateLimitHeaders(headers) {
 
 function buildSystemInstruction(config, relevantContext) {
   let instruction = (config.systemPrompt || '').trim();
+  instruction += '\nЕсли вопрос касается общей теории или другой темы (включая фонетическую запись терминов вроде «модели оси» = «модели OSI») и не связан с загруженными файлами - НЕ пиши «в материалах нет информации», сразу отвечай по сути из общих знаний.';
   if (relevantContext && relevantContext.trim()) {
     instruction += `\n\n--- РЕЛЕВАНТНЫЕ МАТЕРИАЛЫ ИЗ ЗАГРУЖЕННЫХ ФАЙЛОВ ---\n${relevantContext.trim()}\n--- КОНЕЦ МАТЕРИАЛОВ ---`;
   }
@@ -517,6 +521,7 @@ async function fetchAvailableModels(config, providerId) {
   // Приоритетные быстрые модели ставим в начало списка
   const score = (id) => {
     const l = id.toLowerCase();
+    if (l.includes('allam')) return 5;
     if (l.includes('gpt-oss-120b') || l.includes('gpt-oss-20b')) return 100;
     if (l.includes('llama-3.3-70b') || l.includes('llama-4')) return 95;
     if (l.includes('qwen') || l.includes('deepseek')) return 90;
@@ -548,11 +553,32 @@ function isRateLimitError(err) {
   return st === 429 || /rate_limit|rate limit|quota|too many requests/i.test(msg);
 }
 
+function sortFallbackCandidates(models) {
+  // Исключаем узкоязычные модели (вроде allam-2-7b), если есть обычные рабочие модели
+  const nonSpecialty = models.filter((m) => !/allam/i.test(String(m || '')));
+  const pool = nonSpecialty.length ? nonSpecialty : models;
+
+  // Для резервного переключения сначала пробуем лёгкие и средние модели, чтобы не сжигать токены самой тяжёлой (120b)
+  const weight = (id) => {
+    const l = String(id || '').toLowerCase();
+    if (/allam/.test(l)) return 999;
+    if (/vision|scout|maverick|pixtral/.test(l)) return 90;
+    if (/instant|mini|flash-lite|nano|(?:^|[-_:.])(?:3b|7b|8b|9b)\b/.test(l)) return 10;
+    if (/gpt-oss-20b|flash\b|small/.test(l)) return 20;
+    if (/(?:^|[-_:.])(?:27b|32b)\b/.test(l)) return 30;
+    if (/(?:^|[-_:.])70b\b/.test(l)) return 40;
+    if (/(?:^|[-_:.])120b\b|\bpro\b|large|sonnet|reasoner/.test(l)) return 60;
+    return 35;
+  };
+  return [...pool].sort((a, b) => weight(a) - weight(b) || a.localeCompare(b));
+}
+
 async function askWithText({ text, config, history = [], relevantContext = '', onChunk }) {
   const start = Date.now();
   let providerId = config.hudProvider || 'groq';
   let model = resolveModel(config, providerId, false);
   const systemText = buildSystemInstruction(config, relevantContext);
+  const allowAutoFailover = config.hudAutoFailover !== false;
 
   const runWith = async (pid, chosenModel) => {
     const pMeta = getProviderMeta(pid);
@@ -588,14 +614,24 @@ async function askWithText({ text, config, history = [], relevantContext = '', o
   try {
     out = await runWith(providerId, model);
   } catch (err) {
-    if (!isRetryableModelError(err)) throw err;
+    if (!allowAutoFailover || !isRetryableModelError(err)) {
+      if (isRateLimitError(err)) {
+        throw new Error(`Лимит запросов/токенов для ${model.replace(/^[^/]+\//, '')} исчерпан (429). Выбери другую модель или включи автопереключение в ⚙ -> HUD / API.`);
+      }
+      if (Number(err.status) === 404 || /model_not_found|does not exist/i.test(String(err.message || ''))) {
+        throw new Error(`Модель ${model.replace(/^[^/]+\//, '')} недоступна на текущем ключе (404). Нажми «↻ Загрузить модели» в ⚙ -> HUD / API.`);
+      }
+      throw err;
+    }
     const reason = isRateLimitError(err) ? 'rate-limit' : 'not-found';
     let recovered = false;
 
-    // 1. Сначала пробуем до 3 запасных моделей у того же провайдера (у каждой модели Groq отдельный дневной лимит!)
+    // 1. Сначала пробуем до 3 запасных моделей у того же провайдера (от лёгких к тяжёлым!)
     const liveModels = await fetchAvailableModels(config, providerId).catch(() => []);
-    const metaModels = getProviderMeta(providerId).models || [];
-    const candidates = Array.from(new Set([...liveModels, ...metaModels])).filter((m) => m && m !== model);
+    const basePool = liveModels.length ? liveModels : (getProviderMeta(providerId).models || []);
+    const candidates = sortFallbackCandidates(
+      Array.from(new Set(basePool)).filter((m) => m && m !== model)
+    );
 
     for (const altModel of candidates.slice(0, 3)) {
       try {
@@ -724,6 +760,7 @@ module.exports = {
   getProviderMeta,
   getModelInfo,
   formatModelOptionLabel,
+  sortFallbackCandidates,
   extractRateLimitHeaders,
   isRetryableModelError,
   isRateLimitError,

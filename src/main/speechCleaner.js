@@ -54,14 +54,14 @@ async function resolveGroqFastModel(apiKey, forceRefresh = false) {
       const data = await res.json();
       const ids = (data.data || [])
         .map((m) => m.id)
-        .filter((id) => id && !/whisper|tts|guard|safeguard|embed|orpheus|playai/i.test(id));
+        .filter((id) => id && !/whisper|tts|guard|safeguard|embed|orpheus|playai|allam/i.test(id));
       // Предпочитаем самую быструю компактную текстовую модель
       const preferred = [
         'llama-3.1-8b-instant',
-        'openai/gpt-oss-20b',
+        'qwen/qwen3.8-27b',
         'qwen/qwen3-32b',
         'llama-3.3-70b-versatile',
-        'meta-llama/llama-4-scout-17b-16e-instruct'
+        'openai/gpt-oss-20b'
       ];
       for (const p of preferred) {
         if (ids.includes(p)) {
@@ -84,22 +84,27 @@ async function cleanWithOpenAICompatible({ endpoint, apiKey, model, rawText, cus
     sys += `\nКлючевые термины текущего контекста (учитывай при исправлении опечаток): ${customVocabulary.trim().slice(0, 450)}`;
   }
 
+  const body = {
+    model,
+    temperature: 0.0,
+    max_tokens: 450,
+    messages: [
+      { role: 'system', content: sys },
+      { role: 'user', content: rawText }
+    ]
+  };
+  if (/gpt-oss/i.test(model)) {
+    body.reasoning_effort = 'low';
+  }
+
   const res = await fetchWithTimeout(endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`
     },
-    body: JSON.stringify({
-      model,
-      temperature: 0.0,
-      max_tokens: 220,
-      messages: [
-        { role: 'system', content: sys },
-        { role: 'user', content: rawText }
-      ]
-    })
-  }, 2800);
+    body: JSON.stringify(body)
+  }, 3200);
 
   if (!res.ok) {
     const err = new Error(`Cleaner HTTP ${res.status}`);
@@ -200,7 +205,15 @@ async function cleanTranscript(rawText, { aiCleanup = true, groqApiKey = '', gem
     }
 
     const stripped = result.replace(/^["«]|["»]$/g, '').trim();
-    if (!stripped || stripped.toUpperCase() === 'EMPTY') {
+    // Пустой ответ API (например, reasoning-модель не уложилась в токены) НИКОГДА не должен стирать живой вопрос пользователя!
+    if (!stripped) {
+      return { text: localBasicClean(cleanRaw), rawText: cleanRaw, cleanedBy: 'fallback-empty', cleanMs: Date.now() - start };
+    }
+    if (stripped.toUpperCase() === 'EMPTY') {
+      // Длинный осмысленный вопрос (>= 24 символов) не выбрасываем как шум даже при ложном EMPTY
+      if (cleanRaw.length >= 24) {
+        return { text: localBasicClean(cleanRaw), rawText: cleanRaw, cleanedBy: 'fallback-keep', cleanMs: Date.now() - start };
+      }
       return { text: '', rawText: cleanRaw, cleanedBy: provider, cleanMs: Date.now() - start };
     }
 

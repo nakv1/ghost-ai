@@ -451,6 +451,33 @@ html, body {
   user-select: text;
 }
 
+.hud-followup-bar {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-top: 1px solid var(--border);
+  background: rgba(18, 21, 28, 0.92);
+  flex-shrink: 0;
+}
+
+.hud-followup-bar.visible {
+  display: flex;
+}
+
+.hud-followup-lbl {
+  font-size: 11px;
+  color: var(--text-dim);
+  margin-right: 2px;
+  white-space: nowrap;
+}
+
+.hud-followup-btn {
+  height: 22px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+
 /* Уплотнение в режиме верхней полоски под камерой */
 .app-shell.top-bar-mode .top-bar {
   height: 32px;
@@ -716,6 +743,12 @@ html, body {
   flex: 1;
   min-width: 0;
   text-align: center;
+}
+
+.stt-meta.warn-clickable {
+  color: #fde047;
+  cursor: pointer;
+  text-decoration: underline dotted;
 }
 
 .ctrl-group {
@@ -1213,6 +1246,20 @@ html, body {
 
 .model-guide-row.selected .mg-name {
   color: #dbeafe;
+}
+
+.model-guide-row.unavailable {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.model-guide-row.unavailable:hover {
+  background: transparent;
+}
+
+.mg-role.unavail {
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
 }
 
 .mg-name {

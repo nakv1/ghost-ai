@@ -86,6 +86,7 @@ const DEFAULT_CONFIG = {
   configVersion: 3,
   activeTab: 'chatgpt',
   hudProvider: 'groq',
+  hudAutoFailover: true,
   hudApiKeys: {},
   hudModels: {},
   hudCustomUrl: '',
